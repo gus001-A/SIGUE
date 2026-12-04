@@ -34,7 +34,9 @@ class StudentImportController extends Controller
         ['Sexo (M/H/X)', 'gender', 'M'],
         ['Correo', 'email', ''],
         ['Teléfono', 'phone', '5512345678'],
-        ['Grupo (ej. 1° A)', 'group', '1° A'],
+        ['Nivel (Secundaria, Preparatoria, Universidad…)', 'level', 'Secundaria'],
+        ['Grado (1, 2, 3 o primero, segundo…)', 'grade', '1'],
+        ['Grupo (letra, ej. A)', 'group', 'A'],
         ['Código postal', 'postal_code', '06700'],
         ['Calle y número', 'address', 'Av. Juárez 120'],
         ['Tutor: nombre completo', 'guardian_name', 'VERÓNICA CASTILLO MORALES'],
@@ -129,8 +131,7 @@ class StudentImportController extends Controller
     {
         $sheet = Excel::toArray(null, \Illuminate\Support\Facades\Storage::disk('local')->path($path))[0] ?? [];
         array_shift($sheet); // encabezados
-        $groups = Group::with('grade')->where('school_year_id', SchoolYear::current()?->id)->get()
-            ->keyBy(fn ($g) => $this->norm($g->label));
+        $groups = Group::with('grade')->where('school_year_id', SchoolYear::current()?->id)->get();
         $curps = Student::withoutGlobalScopes()->whereNotNull('curp')->pluck('curp')->map(fn ($c) => strtoupper($c))->flip();
         $seen = [];
         $out = [];
@@ -177,9 +178,14 @@ class StudentImportController extends Controller
             $d['guardian_relationship'] = in_array(mb_strtolower((string) $d['guardian_relationship']), array_keys(Guardian::RELATIONSHIPS), true)
                 ? mb_strtolower($d['guardian_relationship']) : 'tutor';
             $groupId = null;
-            if ($d['group']) {
-                $grp = $groups[$this->norm($d['group'])] ?? null;
-                $grp ? $groupId = $grp->id : $errors[] = "No existe el grupo «{$d['group']}» en el ciclo actual de este plantel";
+            if ($d['grade'] || $d['group']) {
+                [$grp, $why] = $this->findGroup($groups, $d['level'], $d['grade'], $d['group']);
+                if ($grp) {
+                    $groupId = $grp->id;
+                    $d['group'] = trim(($grp->grade?->level ? $grp->grade->level . ' · ' : '') . $grp->label);
+                } else {
+                    $errors[] = $why;
+                }
             }
 
             $out[] = [
@@ -203,6 +209,60 @@ class StudentImportController extends Controller
         } catch (\Throwable $e) {
         }
         return null;
+    }
+
+    /**
+     * Busca el grupo por nivel + grado + letra. Acepta el grado como número (1, 1°, 1ro, 1er)
+     * o con letra (primero, segundo, tercero…); el nivel acepta sinónimos (prepa = bachillerato…).
+     * Si el grado viene vacío y el grupo trae "1° A", se usa como antes.
+     */
+    private function findGroup($groups, ?string $level, ?string $grade, ?string $group): array
+    {
+        if (! $grade && $group) { // compatibilidad: "1° A" en la columna de grupo
+            $g = $groups->first(fn ($x) => $this->norm($x->label) === $this->norm($group));
+            if ($g) return [$g, null];
+            if (preg_match('/^\s*(\S+)\s+(\S+)\s*$/u', $group, $m)) [$grade, $group] = [$m[1], $m[2]];
+        }
+        $num = $this->gradeNumber($grade);
+        if ($grade && ! $num) return [null, "Grado «{$grade}» no reconocido (usa 1, 2, 3 o primero, segundo…)"];
+        if (! $group) return [null, 'Falta la letra del grupo (ej. A)'];
+        $lv = $level ? $this->levelKey($level) : null;
+
+        $match = $groups->filter(fn ($x) => $this->norm($x->name) === $this->norm($group)
+            && $this->gradeNumber($x->grade?->name) === $num
+            && (! $lv || $this->levelKey((string) $x->grade?->level) === $lv));
+        if ($match->count() === 1) return [$match->first(), null];
+
+        $txt = trim(($level ? "{$level} " : '') . "{$num}° {$group}");
+        if ($match->count() > 1) return [null, "Hay varios grupos {$txt}: indica el nivel"];
+        return [null, "No existe el grupo {$txt} en el ciclo actual de este plantel"];
+    }
+
+    private function gradeNumber(?string $s): ?int
+    {
+        if ($s === null || trim($s) === '') return null;
+        $s = Str::of($s)->lower()->ascii()->toString();
+        if (preg_match('/\d+/', $s, $m)) return (int) $m[0];
+        $words = ['primer' => 1, 'segund' => 2, 'tercer' => 3, 'cuart' => 4, 'quint' => 5, 'sext' => 6, 'septim' => 7, 'setim' => 7, 'octav' => 8, 'noven' => 9, 'decim' => 10];
+        foreach ($words as $w => $n) {
+            if (str_contains($s, $w)) return $n;
+        }
+        return null;
+    }
+
+    private function levelKey(string $s): string
+    {
+        $s = $this->norm($s);
+        foreach ([
+            'preescolar' => ['preescolar', 'kinder', 'jardin'], 'primaria' => ['primaria'], 'secundaria' => ['secundaria', 'secu'],
+            'bachillerato' => ['bachillerato', 'preparatoria', 'prepa', 'bachiller', 'mediasuperior'],
+            'superior' => ['universidad', 'licenciatura', 'superior', 'ingenieria', 'uni'], 'posgrado' => ['posgrado', 'maestria', 'doctorado'],
+        ] as $key => $alias) {
+            foreach ($alias as $a) {
+                if (str_starts_with($s, $a)) return $key;
+            }
+        }
+        return $s;
     }
 
     private function norm(string $s): string

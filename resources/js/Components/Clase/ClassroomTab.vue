@@ -5,7 +5,7 @@
  */
 import { ref } from 'vue';
 import { router } from '@inertiajs/vue3';
-import { PlusOutlined, FileTextOutlined, ProjectOutlined, ExperimentOutlined, FolderOpenOutlined, UnorderedListOutlined, SaveOutlined } from '@ant-design/icons-vue';
+import { PlusOutlined, FileTextOutlined, ProjectOutlined, ExperimentOutlined, FormOutlined, FolderOpenOutlined, UnorderedListOutlined, SaveOutlined } from '@ant-design/icons-vue';
 import ClassworkList from '@/Components/Classroom/ClassworkList.vue';
 import AssignmentEditor from '@/Components/Classroom/AssignmentEditor.vue';
 import SgModal from '@/Components/SgModal.vue';
@@ -14,19 +14,29 @@ import { confirmDelete } from '@/lib/notify';
 const props = defineProps({
     classId: Number, assignments: Array, materials: { type: Array, default: () => [] }, periods: Array, options: Object,
     studentsTotal: { type: Number, default: 0 }, topics: { type: Array, default: () => [] },
+    // Solo el botón "Crear" y los editores: las tareas se muestran en el tablón de Novedades
+    onlyCreate: { type: Boolean, default: false },
 });
 const emit = defineEmits(['material']);
 
 const editorOpen = ref(false);
 const editing = ref(null);
 const newType = ref('tarea');
-const ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined };
+const ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined, examen: FormOutlined };
 
-function create(type) { editing.value = null; newType.value = type; editorOpen.value = true; }
-function edit(a) { editing.value = a; newType.value = a.type; editorOpen.value = true; }
+// Los exámenes se crean y editan en su propia página (editor a pantalla completa)
+function create(type) {
+    if (type === 'examen') { router.visit(route('docente.examenes.nuevo', props.classId)); return; }
+    editing.value = null; newType.value = type; editorOpen.value = true;
+}
+function edit(a) {
+    if (a.type === 'examen') { router.visit(route('docente.examenes.editar', a.id)); return; }
+    editing.value = a; newType.value = a.type; editorOpen.value = true;
+}
 const remove = (a) => confirmDelete({ title: '¿Borrar la tarea?', content: `${a.title}. Se borrarán también sus calificaciones y comentarios.`, okText: 'Borrar',
     onOk: () => router.delete(route('docente.actividades.destroy', a.id), { preserveScroll: true }) });
 const openAct = (a) => router.visit(route('docente.actividad', a.id));
+defineExpose({ edit, remove, create });
 
 // ---- Temas ----
 const topicDlg = ref({ open: false, id: null, name: '', saving: false, error: '' });
@@ -49,7 +59,7 @@ function onTopic({ action, id, label }) {
 <template>
     <div class="ct">
         <a-dropdown :trigger="['click']" placement="bottomLeft">
-            <a-button type="primary" size="large" class="ct__create"><PlusOutlined /> Crear</a-button>
+            <a-button type="primary" size="large" class="ct__create" :class="{ full: onlyCreate }"><PlusOutlined /> {{ onlyCreate ? 'Agregar trabajo de clase' : 'Crear' }}</a-button>
             <template #overlay>
                 <a-menu class="ct__menu">
                     <a-menu-item v-for="t in options.assignmentTypes" :key="t.value" @click="create(t.value)"><component :is="ICON[t.value]" /> {{ t.label }}</a-menu-item>
@@ -60,7 +70,7 @@ function onTopic({ action, id, label }) {
             </template>
         </a-dropdown>
 
-        <ClassworkList :items="assignments.map((a) => ({ ...a, students_total: studentsTotal }))" :materials="materials" :topics="topics" mode="teacher"
+        <ClassworkList v-if="!onlyCreate" :items="assignments.map((a) => ({ ...a, students_total: studentsTotal }))" :materials="materials" :topics="topics" mode="teacher"
             @open="openAct" @edit="edit" @remove="remove" @topic="onTopic" />
 
         <AssignmentEditor v-model:open="editorOpen" :class-id="classId" :editing="editing" :type="newType" :periods="periods" :topics="topics" :options="options" :students-total="studentsTotal" />
@@ -76,6 +86,7 @@ function onTopic({ action, id, label }) {
 
 <style scoped>
 .ct { display: flex; flex-direction: column; gap: 18px; width: 100%; }
+.ct__create.full { width: 100%; height: 48px !important; border-radius: 14px !important; font-weight: 700; background: linear-gradient(135deg, #1967d2, #1d7fc9) !important; }
 .ct__create { align-self: flex-start; border-radius: 99px !important; height: 44px !important; padding: 0 24px !important; font-weight: 500; background: #1967d2 !important; box-shadow: 0 1px 3px rgba(60, 64, 67, .3); }
 </style>
 <style>

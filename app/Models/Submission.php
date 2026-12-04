@@ -15,7 +15,7 @@ class Submission extends Model
 
     protected $guarded = ['id'];
     protected static string $campusThrough = 'student';
-    protected $casts = ['submitted_at' => 'datetime', 'graded_at' => 'datetime', 'score' => 'float', 'rubric_scores' => 'array'];
+    protected $casts = ['submitted_at' => 'datetime', 'graded_at' => 'datetime', 'score' => 'float', 'rubric_scores' => 'array', 'answers' => 'array', 'answer_scores' => 'array', 'started_at' => 'datetime'];
 
     public function assignment() { return $this->belongsTo(Assignment::class); }
     public function student() { return $this->belongsTo(Student::class); }

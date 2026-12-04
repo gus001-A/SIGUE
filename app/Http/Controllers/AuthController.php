@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
 
 class AuthController extends Controller
 {
@@ -30,6 +31,10 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['email' => 'La licencia de tu institución no está activa.']);
         }
 
+        // ¿Viene de la app instalada (PWA)? Lo indica el propio formulario o la
+        // entrada por start_url (/?origen=app) cuando todavía no había sesión.
+        $desdeApp = $request->input('origen') === 'app' || $request->session()->pull('modo_app', false);
+
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
         $request->session()->forget(['tenant_id', 'campus_id']);
@@ -39,6 +44,13 @@ class AuthController extends Controller
             'institution_id' => $user->institution_id, 'user_id' => $user->id, 'action' => 'login',
             'description' => 'Inicio de sesión', 'ip' => $request->ip(), 'user_agent' => substr((string) $request->userAgent(), 0, 250),
         ]);
+
+        if ($desdeApp) {
+            // Alumnos, tutores y docentes entran a la app; el resto, a su inicio normal.
+            $request->session()->forget('url.intended');
+
+            return redirect()->route('app.entrar');
+        }
 
         return redirect()->intended(route($user->homeRoute()));
     }
@@ -57,7 +69,15 @@ class AuthController extends Controller
     {
         $user = $request->user();
         if (! $user) {
-            return redirect()->route('login');
+            // Se recuerda que la abrió la app instalada para mandarla a la app al iniciar sesión.
+            if ($request->query('origen') === 'app') {
+                $request->session()->put('modo_app', true);
+
+                return redirect()->route('login');
+            }
+
+            // Visitantes: página de presentación de SIGUE con el acceso a la plataforma.
+            return Inertia::render('Landing');
         }
         // Abierta desde la app instalada (PWA): alumnos y tutores entran a la app tipo Classroom
         if ($request->query('origen') === 'app' && in_array($user->homeRoute(), ['portal.inicio', 'docente.inicio'], true)) {

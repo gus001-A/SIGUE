@@ -8,12 +8,14 @@ import { ref as vref } from 'vue';
 const installer = vref(null);
 
 defineProps({ demo: { type: Array, default: () => [] } });
-const form = useForm({ email: '', password: '', remember: false });
+// Desde la app instalada (PWA) se avisa al servidor para entrar a la app y no al sistema web.
+const form = useForm({ email: '', password: '', remember: false, origen: pwa.installed ? 'app' : '' });
 
 /** Accesos rápidos de prueba (solo en desarrollo, igual que en RIC Condominios). */
 const ROLES = {
     superadmin: { icon: CrownOutlined, c: '#0b3f6e' }, director: { icon: BankOutlined, c: '#7c4ddb' }, admin: { icon: SettingOutlined, c: '#1d7fc9' },
     docente: { icon: ReadOutlined, c: '#2e9b43' }, tutor: { icon: HeartOutlined, c: '#e0457b' }, alumno: { icon: UserOutlined, c: '#f39200' },
+    depurador: { icon: SafetyOutlined, c: '#0f5a99' },
 };
 function demoLogin(u) {
     form.email = u.email;
@@ -25,31 +27,11 @@ function submit() {
     form.post(route('login'), { onError: () => form.reset('password') });
 }
 
-function loginWithGoogle() {
-    window.location.href = route('auth.google.redirect');
-}
 </script>
 
 <template>
     <AuthLayout title="Iniciar sesión">
         <template #title>Bienvenido de vuelta</template>
-        <template #subtitle>Ingresa con la cuenta que te asignó tu institución</template>
-
-        <!-- Botón Google -->
-        <button type="button" class="google-btn" @click="loginWithGoogle">
-            <svg class="google-btn__logo" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
-                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-            </svg>
-            <span>Continuar con Google</span>
-        </button>
-
-        <!-- Divider -->
-        <div class="divider">
-            <span>o continúa con tu correo</span>
-        </div>
 
         <a-form layout="vertical" @submit.prevent="submit" class="form">
             <!-- Error global -->
@@ -127,16 +109,12 @@ function loginWithGoogle() {
         </div>
 
         <button v-if="!pwa.installed" type="button" class="install-btn" @click="installer?.open()">
-            <img src="/images/pwa/icon-192.png" alt="" />
+            <img :src="urlApp('/images/pwa/icon-192.png')" alt="" />
             <span><b>Instala la app de SIGUE</b><small>En tu celular o computadora, con su propio ícono</small></span>
             <DownloadOutlined />
         </button>
         <InstalarApp ref="installer" />
 
-        <template #footer>
-            ¿No tienes cuenta?
-            <a href="#" class="link">Solicítala a la administración de tu escuela</a>.
-        </template>
     </AuthLayout>
 </template>
 
@@ -147,35 +125,6 @@ function loginWithGoogle() {
 .install-btn span { flex: 1; display: flex; flex-direction: column; }
 .install-btn b { color: #0b2f55; font-size: 13px; }
 .install-btn small { color: #64748b; font-size: 11.5px; }
-/* ---------- Google ---------- */
-.google-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    width: 100%;
-    height: 48px;
-    padding: 0 20px;
-    border: 1px solid #dadce0;
-    border-radius: 12px;
-    background: #fff;
-    color: #3c4043;
-    font-size: 14.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background .18s ease, border-color .18s ease, box-shadow .2s ease, transform .15s ease;
-    font-family: inherit;
-}
-.google-btn:hover {
-    background: #f8f9fa;
-    border-color: #c4c7c5;
-    box-shadow: 0 1px 3px rgba(60, 64, 67, .15), 0 4px 8px rgba(60, 64, 67, .08);
-    transform: translateY(-1px);
-}
-.google-btn:active { transform: translateY(0); }
-.google-btn__logo { flex-shrink: 0; }
-.google-btn span { line-height: 1; }
-
 /* ---------- Divider ---------- */
 .divider {
     display: flex;
@@ -301,18 +250,18 @@ function loginWithGoogle() {
     border-radius: 12px !important;
     font-weight: 600 !important;
     font-size: 15px !important;
-    background: linear-gradient(135deg, #1a73e8, #1967d2) !important;
+    background: linear-gradient(135deg, #1d7fc9, #0f5a99 60%, #0b2f55) !important;
     border: none !important;
-    box-shadow: 0 1px 2px rgba(26, 115, 232, .3), 0 4px 12px rgba(26, 115, 232, .25) !important;
+    box-shadow: 0 14px 28px -14px rgba(15, 90, 153, .85) !important;
     position: relative;
     overflow: hidden;
     isolation: isolate;
     transition: transform .15s ease, box-shadow .25s ease, background .25s ease !important;
 }
 .submit-btn:hover {
-    background: linear-gradient(135deg, #1967d2, #185abc) !important;
+    background: linear-gradient(135deg, #2490d6, #0f5a99 60%, #0b2f55) !important;
     transform: translateY(-1px);
-    box-shadow: 0 4px 16px rgba(26, 115, 232, .45), 0 2px 6px rgba(26, 115, 232, .3) !important;
+    box-shadow: 0 18px 32px -14px rgba(15, 90, 153, .9) !important;
 }
 .submit-btn::after {
     content: '';

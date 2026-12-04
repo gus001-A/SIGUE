@@ -9,10 +9,15 @@ import { useForm } from '@inertiajs/vue3';
 import {
     FileTextOutlined, ProjectOutlined, ExperimentOutlined, TeamOutlined, YoutubeFilled, UploadOutlined, LinkOutlined, CloseOutlined, DownOutlined,
     TableOutlined, PlusOutlined, FilePdfOutlined, FileImageOutlined, FileOutlined, InfoCircleOutlined, PlayCircleFilled,
+    FormOutlined, FieldTimeOutlined, SettingOutlined, DatabaseOutlined,
 } from '@ant-design/icons-vue';
+import QuizBuilder from '@/Components/Classroom/QuizBuilder.vue';
 import axios from 'axios';
 import RubricEditor from '@/Components/Classroom/RubricEditor.vue';
+import AvisoAlumnos from '@/Components/Classroom/AvisoAlumnos.vue';
+import BankResourcePicker from '@/Components/Classroom/BankResourcePicker.vue';
 import SgModal from '@/Components/SgModal.vue';
+import FilePreview from '@/Components/FilePreview.vue';
 import { message } from '@/lib/notify';
 import dayjs from 'dayjs';
 
@@ -22,15 +27,23 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:open']);
 
-const TYPE = { tarea: { label: 'Tarea', icon: FileTextOutlined }, proyecto: { label: 'Proyecto', icon: ProjectOutlined }, actividad: { label: 'Actividad', icon: ExperimentOutlined } };
+const TYPE = { tarea: { label: 'Tarea', icon: FileTextOutlined, f: true }, proyecto: { label: 'Proyecto', icon: ProjectOutlined }, actividad: { label: 'Actividad', icon: ExperimentOutlined, f: true },
+    examen: { label: 'Examen', icon: FormOutlined } };
+const QUIZ = { time_limit: 0, shuffle_questions: false, shuffle_options: false, release: 'inmediato', show_correct: true };
 const blank = () => ({ type: props.type, title: '', description: '', due_at: null, max_score: 10, period_id: props.periods[0]?.value ?? null, evaluation_criterion_id: null, topic_id: null,
-    is_published: true, files: [], remove_files: [], links: [], rubric: [] });
+    is_published: true, notify_students: true, remind_before: null, accept_late: true, files: [], remove_files: [], links: [], rubric: [], questions: [], quiz: { ...QUIZ } });
+const isExam = computed(() => form.type === 'examen');
+const quizTotal = computed(() => form.questions.reduce((t, q) => t + (Number(q.points) || 0), 0));
+const heading = computed(() => (props.editing ? 'Editar ' : TYPE[form.type]?.f ? 'Nueva ' : 'Nuevo ') + (TYPE[form.type]?.label ?? '').toLowerCase());
 const form = useForm(blank());
 watch(() => props.open, (v) => {
     if (!v) return;
     const e = props.editing;
     Object.assign(form, e ? { ...blank(), ...e, type: e.type, files: [], remove_files: [], links: (e.links ?? []).map((l) => ({ url: l.url, title: l.title })),
-        rubric: JSON.parse(JSON.stringify(e.rubric ?? [])) } : blank());
+        rubric: JSON.parse(JSON.stringify(e.rubric ?? [])),
+        questions: JSON.parse(JSON.stringify(e.questions ?? [])).map((q) => ({ description: '', feedback: '', options: [], correct: [], accepted: [],
+            scale: { min: 1, max: 5, min_label: '', max_label: '' }, ...q, description: q.description ?? '', feedback: q.feedback ?? '' })),
+        quiz: { ...QUIZ, ...(e.quiz ?? {}), time_limit: e.quiz?.time_limit ?? 0 } } : blank());
     form.clearErrors();
 });
 
@@ -66,6 +79,15 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); 
 const kindOf = (n = '') => { const x = n.split('.').pop().toLowerCase(); return x === 'pdf' ? FilePdfOutlined : ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(x) ? FileImageOutlined : FileOutlined; };
 const sizeLabel = (s) => (!s ? '' : s > 1048576 ? `${(s / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(s / 1024))} KB`);
 
+// ---- Banco de recursos de SIGUE (material ya existente por materia y tema) ----
+const bankOpen = ref(false);
+function addFromBank(list) {
+    for (const l of list) {
+        if (form.links.length >= 10) { message.warning('Máximo 10 enlaces.'); break; }
+        if (!form.links.some((x) => x.url === l.url)) form.links.push({ url: l.url, title: l.title });
+    }
+}
+
 // ---- Rúbrica ----
 const rubricOpen = ref(false);
 
@@ -73,7 +95,13 @@ const rubricOpen = ref(false);
 function submit(publish) {
     form.is_published = publish;
     if (!form.title.trim()) { form.setError('title', 'El título es obligatorio.'); return; }
-    form.transform((d) => ({ ...d, max_score: d.rubric.length ? rubricMax.value : d.max_score }));
+    if (isExam.value && !form.questions.some((q) => q.type !== 'section')) { form.setError('questions', 'Agrega al menos una pregunta al examen.'); return; }
+    if (isExam.value && quizTotal.value <= 0) { form.setError('questions', 'Asigna puntos al menos a una pregunta.'); return; }
+    form.transform(({ questions, quiz, ...d }) => (isExam.value
+        ? { ...d, rubric: [], max_score: quizTotal.value,
+            questions_json: JSON.stringify(questions.map((q) => Object.fromEntries(Object.entries(q).filter(([k]) => !k.startsWith('_'))))),
+            quiz_json: JSON.stringify(quiz) }
+        : { ...d, max_score: d.rubric.length ? rubricMax.value : d.max_score }));
     const o = { forceFormData: true, preserveScroll: true, onSuccess: () => emit('update:open', false),
         onError: () => message.error('Revisa los datos marcados.') };
     props.editing ? form.post(route('docente.actividades.update', props.editing.id), o) : form.post(route('docente.actividades.store', props.classId), o);
@@ -102,34 +130,36 @@ async function createTopic() {
 </script>
 
 <template>
-    <SgModal :open="open" :title="(editing ? 'Editar ' : 'Nueva ') + TYPE[form.type]?.label.toLowerCase()" :subtitle="form.title || 'Instrucciones, adjuntos, puntos y rúbrica'"
-        :icon="TYPE[form.type]?.icon" color="linear-gradient(135deg, #1967d2, #14a39a)" width="min(1320px, 97vw)"
+    <SgModal :open="open" :title="heading" :subtitle="form.title || (isExam ? 'Preguntas, respuestas correctas, puntos y tiempo' : 'Instrucciones, adjuntos, puntos y rúbrica')"
+        :icon="TYPE[form.type]?.icon" :color="isExam ? 'linear-gradient(135deg, #7c4ddb, #1d7fc9)' : 'linear-gradient(135deg, #1967d2, #14a39a)'" width="min(1320px, 97vw)"
         :ok-text="editing && editing.is_published ? 'Guardar' : 'Asignar'" :loading="form.processing" @update:open="emit('update:open', $event)" @ok="submit(true)">
         <template #extra><a-button :disabled="form.processing" @click="submit(false)">Guardar borrador</a-button></template>
-        <div class="aeg">
+        <div class="aeg" :class="{ exam: isExam }">
         <div class="ae">
-            <section class="ae__card">
+            <section class="ae__card" :class="{ 'ae__card--exam': isExam }">
                 <div class="gf ae__title" :class="{ 'is-err': form.errors.title }">
                     <span>Título*</span>
                     <input v-model="form.title" maxlength="200" />
                 </div>
                 <p v-if="form.errors.title" class="gf-help">{{ form.errors.title }}</p>
                 <div class="gf ae__desc">
-                    <span>Instrucciones (opcional)</span>
+                    <span>{{ isExam ? 'Instrucciones del examen (opcional)' : 'Instrucciones (opcional)' }}</span>
                     <textarea v-model="form.description" rows="5" maxlength="5000" />
                 </div>
 
-                <!-- Adjuntos -->
-                <div v-if="keptFiles.length || form.files.length || form.links.length" class="ae__atts">
-                    <div v-for="f in keptFiles" :key="'k' + f.index" class="att">
-                        <div class="att__txt"><a :href="f.url" target="_blank" rel="noopener">{{ f.name }}</a><small>Archivo</small></div>
-                        <span class="att__thumb"><component :is="kindOf(f.name)" /></span>
-                        <button type="button" class="att__x" title="Quitar" @click="form.remove_files.push(f.index)"><CloseOutlined /></button>
-                    </div>
-                    <div v-for="(f, i) in form.files" :key="'n' + i" class="att">
-                        <div class="att__txt"><b>{{ f.name }}</b><small>Archivo nuevo · {{ sizeLabel(f.size) }}</small></div>
-                        <span class="att__thumb"><component :is="kindOf(f.name)" /></span>
-                        <button type="button" class="att__x" title="Quitar" @click="form.files.splice(i, 1)"><CloseOutlined /></button>
+                <!-- Adjuntos (los exámenes no llevan recursos) -->
+                <div v-if="!isExam && (keptFiles.length || form.files.length || form.links.length)" class="ae__atts">
+                    <!-- Vista previa de los archivos (imagen, PDF o video) -->
+                    <div v-if="keptFiles.length || form.files.length" class="ae__prev">
+                        <div v-for="f in keptFiles" :key="'k' + f.index" class="ae__pv">
+                            <FilePreview :file="f" :height="110" />
+                            <button type="button" class="ae__pvx" title="Quitar" @click="form.remove_files.push(f.index)"><CloseOutlined /></button>
+                        </div>
+                        <div v-for="(f, i) in form.files" :key="'n' + i + f.name" class="ae__pv is-new">
+                            <FilePreview :local="f" :height="110" subtitle="Archivo nuevo" />
+                            <small>Nuevo · {{ sizeLabel(f.size) }}</small>
+                            <button type="button" class="ae__pvx" title="Quitar" @click="form.files.splice(i, 1)"><CloseOutlined /></button>
+                        </div>
                     </div>
                     <div v-for="(l, i) in form.links" :key="'l' + i" class="att">
                         <div class="att__txt"><a :href="l.url" target="_blank" rel="noopener">{{ l.title || (ytId(l.url) ? 'Video de YouTube' : hostOf(l.url)) }}</a><small>{{ ytId(l.url) ? 'Video de YouTube' : hostOf(l.url) }}</small></div>
@@ -143,13 +173,17 @@ async function createTopic() {
                 <p v-if="err('files') || err('links')" class="gf-help">{{ err('files') || err('links') }}</p>
             </section>
 
-            <section class="ae__card ae__attach">
+            <QuizBuilder v-if="isExam" v-model="form.questions" :error="err('questions')" :class-id="classId ?? editing?.class_id" :exam-id="editing?.id ?? null" />
+
+            <section v-if="!isExam" class="ae__card ae__attach">
                 <b>Adjuntar</b>
                 <div class="ae__btns">
                     <button type="button" @click="openLink('youtube')"><span class="yt"><YoutubeFilled /></span>YouTube</button>
                     <button type="button" :disabled="totalFiles >= 5" @click="fileInput.click()"><span><UploadOutlined /></span>Subir</button>
                     <button type="button" @click="openLink('link')"><span><LinkOutlined /></span>Vínculo</button>
+                    <button type="button" :disabled="form.links.length >= 10" @click="bankOpen = true"><span class="bank"><DatabaseOutlined /></span>Banco</button>
                 </div>
+                <BankResourcePicker v-model:open="bankOpen" :class-id="classId ?? editing?.class_id" :max="10 - form.links.length" @add="addFromBank" />
                 <small>Hasta 5 archivos (15 MB c/u) y 10 enlaces.</small>
                 <input ref="fileInput" type="file" multiple hidden @change="pickFiles" />
             </section>
@@ -162,7 +196,8 @@ async function createTopic() {
             </div>
             <div class="as">
                 <label>Puntos</label>
-                <a-input-number v-if="!form.rubric.length" v-model:value="form.max_score" :min="1" :max="100" size="large" class="as__pts" />
+                <div v-if="isExam" class="as__fixed">{{ quizTotal }} <small>suma de las preguntas</small></div>
+                <a-input-number v-else-if="!form.rubric.length" v-model:value="form.max_score" :min="1" :max="100" size="large" class="as__pts" />
                 <div v-else class="as__fixed">{{ rubricMax }} <small>según la rúbrica</small></div>
             </div>
             <div class="as">
@@ -170,6 +205,18 @@ async function createTopic() {
                 <a-date-picker v-model:value="form.due_at" show-time value-format="YYYY-MM-DD HH:mm" format="ddd D [de] MMM, HH:mm" placeholder="Sin fecha límite"
                     :disabled-date="disabledDate" size="large" style="width: 100%" />
                 <p v-if="form.errors.due_at" class="gf-help">{{ form.errors.due_at }}</p>
+            </div>
+            <div class="as">
+                <label>Aviso a los alumnos</label>
+                <AvisoAlumnos v-model:notify="form.notify_students" v-model:remind="form.remind_before" :due="form.due_at" />
+            </div>
+            <div v-if="!isExam" class="as">
+                <label>Entregas fuera de tiempo</label>
+                <label class="late" :class="{ off: !form.accept_late }">
+                    <span><b>{{ form.accept_late ? 'Se aceptan' : 'No se aceptan' }}</b>
+                        <small>{{ form.accept_late ? 'Después de la fecha límite se marcan como entregadas tarde' : 'Al vencer, el alumno ya no puede subir ni cambiar nada' }}</small></span>
+                    <a-switch v-model:checked="form.accept_late" size="small" />
+                </label>
             </div>
             <div class="as">
                 <label>Tema</label>
@@ -188,7 +235,24 @@ async function createTopic() {
                 <label>Cuenta para la evaluación <a-tooltip title="Si eliges un criterio (por ejemplo TAREAS), la calificación se promedia en la Evaluación del periodo."><InfoCircleOutlined /></a-tooltip></label>
                 <a-select v-model:value="form.evaluation_criterion_id" :options="criteria" allow-clear placeholder="No cuenta" size="large" />
             </div>
-            <div class="as">
+            <div v-if="isExam" class="as as__quiz">
+                <label><SettingOutlined /> Ajustes del examen</label>
+                <div class="qz">
+                    <span class="qz__l"><FieldTimeOutlined /> Tiempo para contestar</span>
+                    <a-select v-model:value="form.quiz.time_limit" :options="[{ value: 0, label: 'Sin límite' }, ...[10, 15, 20, 30, 40, 45, 50, 60, 90, 120].map((m) => ({ value: m, label: `${m} minutos` }))]" />
+                </div>
+                <label class="qz__sw"><span>Preguntas en orden aleatorio<small>Cada alumno las ve en distinto orden</small></span><a-switch v-model:checked="form.quiz.shuffle_questions" size="small" /></label>
+                <label class="qz__sw"><span>Opciones en orden aleatorio</span><a-switch v-model:checked="form.quiz.shuffle_options" size="small" /></label>
+                <div class="qz">
+                    <span class="qz__l">Mostrar la calificación</span>
+                    <a-radio-group v-model:value="form.quiz.release" class="qz__rel">
+                        <a-radio value="inmediato">Al enviar el examen</a-radio>
+                        <a-radio value="revision">Cuando yo la revise y devuelva</a-radio>
+                    </a-radio-group>
+                </div>
+                <label class="qz__sw"><span>Mostrar respuestas correctas<small>Al ver su calificación</small></span><a-switch v-model:checked="form.quiz.show_correct" size="small" /></label>
+            </div>
+            <div v-if="!isExam" class="as">
                 <label>Rúbrica</label>
                 <div v-if="form.rubric.length" class="as__chip" @click="rubricOpen = true">
                     <TableOutlined /> Rúbrica: {{ form.rubric.length }} criterio{{ form.rubric.length === 1 ? '' : 's' }} • {{ rubricMax }} ptos.
@@ -212,6 +276,16 @@ async function createTopic() {
 
 <style scoped>
 .aeg { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0; margin: -4px -6px; }
+.aeg.exam .ae { background: linear-gradient(180deg, #f6f2ff, #f4f7fd 240px); border-radius: 16px; padding: 14px 20px 14px 14px; margin-right: 20px; }
+.ae__card--exam { border: 0; border-top: 8px solid #7c4ddb; border-radius: 14px; box-shadow: 0 10px 24px -18px rgba(124, 77, 219, .8); }
+.as__quiz { gap: 12px; padding: 14px; border-radius: 16px; background: linear-gradient(135deg, #f6f2ff, #fff); border: 1px solid #e3d9fa; }
+.as__quiz > label { color: #5b3bb3 !important; font-weight: 700 !important; }
+.qz { display: flex; flex-direction: column; gap: 6px; }
+.qz__l { font-size: 13px; font-weight: 600; color: #3c4043; display: inline-flex; gap: 6px; align-items: center; }
+.qz__sw { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 600; color: #3c4043; cursor: pointer; }
+.qz__sw span { display: flex; flex-direction: column; }
+.qz__sw small { font-size: 11.5px; font-weight: 500; color: #6b6480; }
+.qz__rel { display: flex; flex-direction: column; gap: 4px; }
 .aeg__side { display: flex; flex-direction: column; gap: 20px; padding: 4px 4px 4px 24px; border-left: 1px solid #dadce0; }
 .ae { padding: 4px 24px 4px 4px; display: flex; flex-direction: column; gap: 20px; }
 .as__nt { display: flex; gap: 6px; }
@@ -239,6 +313,7 @@ async function createTopic() {
 .ae__btns button:disabled { opacity: .45; cursor: not-allowed; }
 .ae__btns span { width: 50px; height: 50px; border-radius: 50%; border: 1px solid #dadce0; display: grid; place-items: center; font-size: 20px; color: #3c4043; transition: background .15s; }
 .ae__btns span.yt { color: #ff0000; }
+.ae__btns span.bank { color: #0f5a99; }
 .ae__btns button:not(:disabled):hover span { background: #f1f3f4; }
 .as { display: flex; flex-direction: column; gap: 8px; }
 .as > label { font-size: 14px; font-weight: 500; color: #3c4043; display: inline-flex; gap: 6px; align-items: center; }
@@ -252,4 +327,14 @@ async function createTopic() {
 .as__chip:hover { background: #f1f3f4; }
 .as__chip button { border: 0; background: none; cursor: pointer; color: #5f6368; padding: 2px 6px; border-radius: 50%; }
 .as__rub { align-self: flex-start; border-radius: 4px; color: #1967d2; font-weight: 500; }
+.late { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid #bfe0c9; background: #f3fbf5; cursor: pointer; font-weight: 400; }
+.late.off { border-color: #f5c2c4; background: #fff6f6; }
+.late > span { display: flex; flex-direction: column; min-width: 0; }
+.late b { font-size: 13px; color: #0b2f55; }
+.late small { font-size: 11.5px; color: #64748b; }
+.ae__prev { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; width: 100%; }
+.ae__pv { position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ae__pv small { font-size: 11px; color: #1f7a34; font-weight: 600; }
+.ae__pv.is-new :deep(.fp) { border-color: #9bd3ab; }
+.ae__pvx { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 8px; border: 0; cursor: pointer; display: grid; place-items: center; color: #d9363e; background: rgba(255, 255, 255, .95); box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
 </style>

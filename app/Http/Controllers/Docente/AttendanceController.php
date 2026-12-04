@@ -109,12 +109,17 @@ class AttendanceController extends Controller
         $class->load(['group.grade', 'group.institution', 'subject', 'teacher']);
         $from = $request->query('from', today()->subMonth()->toDateString());
         $to = $request->query('to', today()->toDateString());
+        // ?periodo=ID: del inicio al fin del periodo de evaluación
+        if ($request->filled('periodo') && ($p = \App\Models\Period::where('school_year_id', $class->group->school_year_id)->find($request->integer('periodo')))) {
+            $from = $p->starts_on?->toDateString() ?? $from;
+            $to = $p->ends_on ? min($p->ends_on->toDateString(), today()->toDateString()) : $to;
+        }
 
         $students = $class->group->students()->get();
         $rows = Attendance::where('group_subject_id', $class->id)->whereBetween('date', [$from, $to])->get()->groupBy('student_id');
         $dates = Attendance::where('group_subject_id', $class->id)->whereBetween('date', [$from, $to])->distinct()->orderBy('date')->pluck('date');
 
         return Pdf::loadView('pdf.asistencia', compact('class', 'students', 'rows', 'dates', 'from', 'to'))
-            ->setPaper('letter', 'landscape')->download('asistencia.pdf');
+            ->setPaper('letter', 'landscape')->{request()->boolean('ver') ? 'stream' : 'download'}('asistencia.pdf');
     }
 }

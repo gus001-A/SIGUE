@@ -17,11 +17,11 @@ class Notifier
     /**
      * @param int|array<int> $userIds
      */
-    public static function send(int|array $userIds, string $type, string $title, string $message, ?string $url = null, ?Model $reference = null): void
+    public static function send(int|array $userIds, string $type, string $title, string $message, ?string $url = null, ?Model $reference = null, bool $skipSelf = true): void
     {
         $ids = array_unique(array_filter((array) $userIds));
         // Quien realiza la acción ya ve el aviso en pantalla: no se le duplica en la campana.
-        if ($me = auth()->id()) {
+        if ($skipSelf && ($me = auth()->id())) {
             $ids = array_values(array_diff($ids, [$me]));
         }
 
@@ -44,12 +44,12 @@ class Notifier
     }
 
     /** Notifica al alumno (si tiene cuenta) y a sus tutores. */
-    public static function student(\App\Models\Student $student, string $type, string $title, string $message, ?string $url = null, ?Model $reference = null, bool $includeStudent = true): void
+    public static function student(\App\Models\Student $student, string $type, string $title, string $message, ?string $url = null, ?Model $reference = null, bool $includeStudent = true, bool $skipSelf = true): void
     {
         $ids = $student->guardianUserIds();
         if ($includeStudent && $student->user_id) {
             $ids[] = $student->user_id;
         }
-        static::send($ids, $type, $title, $message, $url, $reference);
+        static::send($ids, $type, $title, $message, $url, $reference, $skipSelf);
     }
 }

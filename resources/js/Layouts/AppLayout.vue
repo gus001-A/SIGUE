@@ -1,13 +1,13 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
-    DownloadOutlined, UserOutlined, BellOutlined, LogoutOutlined, MenuOutlined, DownOutlined, LockOutlined,
+    DownloadOutlined, UserOutlined, LogoutOutlined, MenuOutlined, DownOutlined, LockOutlined,
     SafetyOutlined, BankOutlined, AppstoreOutlined, EnvironmentOutlined, SwapOutlined,
     TeamOutlined, ReadOutlined, BookOutlined, FolderOpenOutlined, DollarOutlined, CheckSquareOutlined, HeartOutlined, SettingOutlined,
 } from '@ant-design/icons-vue';
 import { antdTheme, antdLocale } from '@/theme';
-import { showFlash, confirmAction } from '@/lib/notify';
+import { confirmAction } from '@/lib/notify';
 import { buildNav, activeKey } from '@/lib/nav';
 import NotifBell from '@/Components/NotifBell.vue';
 import ConfirmDialog from '@/Components/ConfirmDialog.vue';
@@ -49,18 +49,32 @@ const allSections = computed(() => buildNav(perms.value, !!institution.value || 
  *  - "General" (Inicio, Reportes, Mensajes) va como enlaces directos.
  *  - Cada grupo (Alumnos y familias, Académico, Finanzas, Administración…) tiene su dropdown.
  *  - Si el usuario solo tiene un grupo (docente, alumno, tutor) sus opciones van directas
- *    y el excedente en "Más".
+ *    y las que comparten "group" en un dropdown.
  */
 const SECTION_ICONS = {
     'Alumnos y familias': TeamOutlined, 'Académico': ReadOutlined, 'Finanzas': DollarOutlined,
     'Docencia': CheckSquareOutlined, 'Mi escuela': HeartOutlined, 'Administración': SettingOutlined, 'SIGUE': BankOutlined,
 };
 const GROUP_ICONS = { 'Mi clase': BookOutlined, 'Escolar': ReadOutlined, 'Trámites': FolderOpenOutlined };
+/** Color de cada grupo del menú (pastilla activa e icono). */
+const GROUP_COLORS = {
+    'Alumnos y familias': '#12a4a0', 'Académico': '#7c4ddb', 'Finanzas': '#2e9b43', 'Administración': '#f39200',
+    'Docencia': '#1d7fc9', 'Mi escuela': '#1d7fc9', 'SIGUE': '#0b3f6e', 'Mi clase': '#7c4ddb', 'Escolar': '#1d7fc9', 'Trámites': '#e0457b',
+};
 /** Mensajes siempre va al final del menú. */
 const withMessagesLast = (entries) => {
     const i = entries.findIndex((e) => e.type === 'link' && e.item.key === 'mensajes');
     return i >= 0 ? [...entries.slice(0, i), ...entries.slice(i + 1), entries[i]] : entries;
 };
+/** Clases que imparte el docente (para el menú "Mi clase"). */
+const teacherClasses = computed(() => (perms.value.includes('docencia.usar') ? page.props.teaching?.classes ?? [] : []));
+const currentClassId = computed(() => { try { return route().current('docente.clase*') || route().current('docente.actividad') ? String(route().params.class ?? page.props.teaching?.current?.id ?? '') : ''; } catch (e) { return ''; } });
+const CLASS_COLORS = ['#1d7fc9', '#2e9b43', '#f39200', '#7c4ddb', '#e0457b', '#12a4a0', '#e8533b', '#3f51b5'];
+const classesMenu = computed(() => ({
+    type: 'menu', key: 'Mi clase', label: 'Mi clase', icon: BookOutlined, classes: true,
+    items: teacherClasses.value.map((c, n) => ({ key: 'clase-' + c.value, label: c.label, icon: ReadOutlined, color: CLASS_COLORS[n % CLASS_COLORS.length],
+        route: 'docente.clase.classroom', params: { class: c.value } })),
+}));
 const navEntries = computed(() => withMessagesLast(buildEntries()));
 function buildEntries() {
     const sections = allSections.value;
@@ -69,11 +83,15 @@ function buildEntries() {
     const entries = (general?.items ?? []).map((i) => ({ type: 'link', item: i }));
 
     if (others.length === 1) {
-        // Docente, alumno o tutor: sus opciones van directas y las que comparten "group" en un dropdown
-        // (igual que el menú del administrador).
+        // Docente, alumno o tutor: sus opciones van directas y las que comparten "group" en un dropdown.
         const groups = {};
         for (const i of others[0].items) {
-            if (!i.group) { entries.push({ type: 'link', item: i }); continue; }
+            if (!i.group) {
+                entries.push({ type: 'link', item: i });
+                // Docente: después de "Mis clases", el menú "Mi clase" con las clases que imparte
+                if (i.key === 'docente.clases' && teacherClasses.value.length) entries.push(classesMenu.value);
+                continue;
+            }
             if (!groups[i.group]) {
                 groups[i.group] = { type: 'menu', key: i.group, label: i.group, icon: GROUP_ICONS[i.group] ?? AppstoreOutlined, items: [] };
                 entries.push(groups[i.group]);
@@ -90,7 +108,9 @@ function buildEntries() {
 }
 
 const current = computed(() => activeKey(allSections.value));
-const menuActive = (e) => e.items.some((i) => i.key === current.value);
+const menuActive = (e) => (e.classes ? !!currentClassId.value : e.items.some((i) => i.key === current.value));
+// Color de acento de la página: el de la opción del menú en la que estás.
+const accent = computed(() => allSections.value.flatMap((s) => s.items).find((i) => i.key === current.value)?.color ?? '#1d7fc9');
 
 // Lógica del scroll
 const scrolled = ref(false);
@@ -110,7 +130,7 @@ function logout() {
     confirmAction({ title: '¿Cerrar sesión?', content: 'Tendrás que volver a ingresar tu correo y contraseña.', okText: 'Sí, salir', tone: 'logout', onOk: () => router.post(route('logout')) });
 }
 function changeCampus(id) {
-    userMenu.value = false; // Cerramos el menú
+    userMenu.value = false;
     router.post(route('plantel.cambiar'), { campus_id: id });
 }
 const installer = ref(null);
@@ -130,7 +150,6 @@ function handleMenuClick({ key }) {
     }
 }
 
-// Los avisos (flash) se muestran una sola vez por visita desde app.js (initFlash).
 onMounted(() => {
     window.addEventListener('scroll', onScroll, { passive: true });
 });
@@ -141,8 +160,8 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     <a-config-provider :theme="antdTheme" :locale="antdLocale">
         <Head :title="title" />
 
-        <div class="sg-app" :class="{ 'is-scroll': scroll }">
-            
+        <div class="sg-app" :class="{ 'is-scroll': scroll }" :style="{ '--acc': accent }">
+
             <!-- Línea superior multicolor -->
             <div class="sg-navbar__topbar"></div>
 
@@ -151,30 +170,31 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
                 <div class="sg-navbar__inner">
                     <!-- Logo -->
                     <Link :href="route('home')" class="sg-navbar__brand">
-                        <img src="/images/logo-sigue-sm.png" alt="SIGUE" class="sg-navbar__logo" />
+                        <img :src="urlApp('/images/logo-sigue-sm.png')" alt="SIGUE" class="sg-navbar__logo" />
                     </Link>
 
-                    <!-- Menú horizontal: enlaces directos + un dropdown por grupo -->
-                    <nav class="sg-navbar__links" :class="{ 'is-compact': navEntries.length > 7 }">
+                    <!-- Menú horizontal: enlaces directos + un dropdown por grupo (junto al logo) -->
+                    <nav class="sg-navbar__links" :class="{ 'is-compact': navEntries.length > 7, 'is-centered': user.is_superadmin && !institution }">
                         <template v-for="e in navEntries" :key="e.type === 'link' ? e.item.key : e.key">
                             <a v-if="e.type === 'link'"
                                :href="route(e.item.route, e.item.params ?? {})"
                                class="sg-nav-link"
-                               :class="{ 'is-active': current === e.item.key }"
+                               :class="{ 'is-active': current === e.item.key && !(e.item.key === 'docente.clases' && currentClassId) }"
+                               :style="{ '--nc': e.item.color }"
                                @click.prevent="go(e.item)">
-                                <component :is="e.item.icon" class="sg-nav-ic" :style="{ color: e.item.color }" />
+                                <component :is="e.item.icon" class="sg-nav-ic" />
                                 <span>{{ e.item.label }}</span>
                                 <span v-if="e.item.badge === 'messages' && unreadMessages" class="sg-badge">{{ unreadMessages }}</span>
                             </a>
 
                             <a-dropdown v-else placement="bottomLeft" :trigger="['hover', 'click']" overlay-class-name="sg-navbar-dd">
-                                <a class="sg-nav-link" :class="{ 'is-active': menuActive(e) }" @click.prevent>
+                                <a class="sg-nav-link" :class="{ 'is-active': menuActive(e) }" :style="{ '--nc': GROUP_COLORS[e.key] ?? '#1d7fc9' }" @click.prevent>
                                     <component :is="e.icon" class="sg-nav-ic sg-nav-ic--grp" />
                                     <span>{{ e.label }}</span>
                                     <DownOutlined class="sg-nav-caret" />
                                 </a>
                                 <template #overlay>
-                                    <a-menu :selected-keys="current ? [current] : []">
+                                    <a-menu :selected-keys="e.classes ? ['clase-' + currentClassId] : current ? [current] : []">
                                         <a-menu-item v-for="i in e.items" :key="i.key" @click="go(i)">
                                             <span class="sg-dd-ic" :style="{ background: i.color }"><component :is="i.icon" /></span>
                                             <span>{{ i.label }}</span>
@@ -196,7 +216,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
                                 <span class="sg-user__txt"><b>{{ user.name }}</b></span>
                                 <DownOutlined class="sg-user__caret" />
                             </button>
-                            
+
                             <template #overlay>
                                 <div class="usr-menu-container">
                                     <!-- Cabecera de usuario -->
@@ -207,12 +227,12 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
                                             <div class="usr-menu__mail">{{ user.email }}</div>
                                         </div>
                                     </div>
-                                    
+
                                     <div class="usr-menu__roles">
                                         <a-tag v-for="r in user.roles" :key="r.slug" color="default"><SafetyOutlined /> {{ r.name }}</a-tag>
                                     </div>
 
-                                    <!-- SELECTOR DE PLANTEL (Movido aquí) -->
+                                    <!-- Selector de plantel -->
                                     <div v-if="campus" class="usr-menu__campus">
                                         <div class="usr-menu__campus-lbl"><EnvironmentOutlined /> Plantel actual</div>
                                         <a-select v-if="!page.props.campusLocked && campuses.length > 1" :value="campus.id" :options="campuses"
@@ -220,24 +240,24 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
                                         <div v-else class="usr-menu__campus-one">{{ campus.name }}</div>
                                     </div>
 
-                                    <!-- OPCIONES DEL MENÚ -->
+                                    <!-- Opciones del menú -->
                                     <a-menu mode="vertical" class="usr-menu-list" @click="handleMenuClick">
                                         <a-menu-item key="perfil"><UserOutlined /> Mi perfil</a-menu-item>
                                         <a-menu-item v-if="!pwa.installed" key="instalar"><DownloadOutlined /> Instalar app</a-menu-item>
                                         <a-menu-item v-if="user.is_superadmin" key="instituciones"><BankOutlined /> Instituciones</a-menu-item>
-                                        
+
                                         <template v-if="user.is_superadmin && institution">
                                             <a-menu-divider />
                                             <a-menu-item key="leave-inst" danger><SwapOutlined /> Salir de la institución</a-menu-item>
                                         </template>
-                                        
+
                                         <a-menu-divider />
                                         <a-menu-item key="logout" danger><LogoutOutlined /> Cerrar sesión</a-menu-item>
                                     </a-menu>
                                 </div>
                             </template>
                         </a-dropdown>
-                        
+
                         <!-- Burger para móvil -->
                         <button class="sg-navbar__burger" aria-label="Menú" @click="drawer = true">
                             <MenuOutlined />
@@ -250,13 +270,13 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
             <a-drawer v-model:open="drawer" placement="left" :width="280" :body-style="{ padding: 0 }" :closable="false">
                 <div class="sg-mobile-drawer">
                     <div class="sg-mobile-drawer__brand">
-                        <img src="/images/logo-sigue-sm.png" alt="SIGUE" class="sg-mobile-drawer__logo" />
+                        <img :src="urlApp('/images/logo-sigue-sm.png')" alt="SIGUE" class="sg-mobile-drawer__logo" />
                     </div>
                     <nav class="sg-mobile-nav">
                         <div v-for="s in allSections" :key="s.label" class="sg-mobile-sec">
                             <div class="sg-mobile-label">{{ s.label }}</div>
-                            <a v-for="i in s.items" :key="i.key" href="#" class="sg-mobile-link" :class="{ 'is-active': current === i.key }" @click.prevent="go(i)">
-                                <component :is="i.icon" class="sg-mobile-ic" :style="{ color: i.color }" />
+                            <a v-for="i in s.items" :key="i.key" href="#" class="sg-mobile-link" :class="{ 'is-active': current === i.key }" :style="{ '--nc': i.color }" @click.prevent="go(i)">
+                                <component :is="i.icon" class="sg-mobile-ic" />
                                 <span>{{ i.label }}</span>
                             </a>
                         </div>
@@ -288,7 +308,12 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     display: flex;
     flex-direction: column;
     min-height: 100vh;
-    background: #f8fafc;
+    background:
+        radial-gradient(1100px 520px at 105% -12%, color-mix(in srgb, var(--acc, #1d7fc9) 13%, transparent), transparent 70%),
+        radial-gradient(800px 460px at -12% 112%, rgba(243, 146, 0, .09), transparent 70%),
+        radial-gradient(700px 420px at 40% 120%, rgba(124, 77, 219, .06), transparent 70%),
+        #f3f6fb;
+    transition: background .4s;
 }
 
 /* ============ TOPBAR (Línea de colores) ============ */
@@ -299,7 +324,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     right: 0;
     height: 3px;
     z-index: 60;
-    background: linear-gradient(90deg, #ea4335, #fbbc04, #34a853, #1a73e8);
+    background: linear-gradient(90deg, #1d7fc9, #12a4a0, #2e9b43, #f39200, #e0457b, #7c4ddb, #1d7fc9);
     background-size: 200% 100%;
     animation: bar-anim 8s linear infinite;
 }
@@ -308,28 +333,27 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     100% { background-position: 200% 0; }
 }
 
-/* ============ NAVBAR PREMIUM ============ */
+/* ============ NAVBAR ============ */
 .sg-navbar {
     position: sticky;
     top: 3px;
     z-index: 50;
-    background: rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.96);
     backdrop-filter: saturate(180%) blur(16px);
     -webkit-backdrop-filter: saturate(180%) blur(16px);
-    border-bottom: 1px solid transparent;
+    border-bottom: 1px solid #e8edf3;
+    box-shadow: 0 6px 24px -18px rgba(11, 47, 85, .35);
     transition: background 0.3s, border-color 0.3s, box-shadow 0.3s;
 }
 
 .sg-navbar.is-scrolled {
-    background: rgba(255, 255, 255, 0.98);
-    border-bottom-color: #e2e8f0;
-    box-shadow: 0 4px 20px -10px rgba(0, 0, 0, 0.05);
+    background: #fff;
+    box-shadow: 0 8px 28px -16px rgba(11, 47, 85, .3);
 }
 
 .sg-navbar__inner {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     padding: 0 24px;
     height: 70px;
     max-width: 1600px;
@@ -342,7 +366,6 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     align-items: center;
     text-decoration: none;
     transition: transform 0.2s;
-    margin-right: 24px;
     flex: none;
 }
 .sg-navbar__brand:hover {
@@ -354,29 +377,37 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     object-fit: contain;
 }
 
-/* Links del Navbar (Con scroll horizontal si no caben) */
+/* Opciones: pegadas al logo (a la izquierda), con buen espacio entre ellas y scroll horizontal si no caben */
 .sg-navbar__links {
     display: flex;
     align-items: center;
-    gap: 4px;
+    justify-content: flex-start;
+    gap: 8px;
     flex: 1;
-    margin: 0 16px;
+    min-width: 0;
+    margin: 0 20px 0 28px;
+    padding-left: 24px;
+    border-left: 1px solid #e6ecf3;
     overflow-x: auto;
-    scrollbar-width: none; /* Firefox */
-    -ms-overflow-style: none; /* IE */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
 }
+/* Superadministrador en modo global: pocas opciones, centradas en la barra */
+.sg-navbar__links.is-centered { justify-content: safe center; border-left: 0; padding-left: 0; }
 .sg-navbar__links::-webkit-scrollbar {
-    display: none; /* Chrome/Safari */
+    display: none;
 }
 
 .sg-nav-link {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 8px 16px;
-    border-radius: 10px;
+    gap: 8px;
+    height: 40px;
+    padding: 0 15px;
+    border-radius: 12px;
+    border: 1px solid transparent;
     color: #475569;
-    font-weight: 500;
+    font-weight: 550;
     font-size: 14.5px;
     text-decoration: none;
     transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -387,29 +418,23 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
 }
 
 .sg-nav-link:hover {
-    background: #f1f5f9;
-    color: #0f172a;
+    background: color-mix(in srgb, var(--nc, #1d7fc9) 8%, #fff);
+    border-color: color-mix(in srgb, var(--nc, #1d7fc9) 20%, #fff);
+    color: color-mix(in srgb, var(--nc, #1d7fc9) 75%, #0b1f3a);
 }
+.sg-nav-link:hover .sg-nav-ic { transform: scale(1.1); }
+.sg-nav-ic { transition: transform .2s; }
 
 .sg-nav-link.is-active {
-    background: #eff6ff;
-    color: #1d4ed8;
-    font-weight: 600;
-}
-.sg-nav-link.is-active::after {
-    content: '';
-    position: absolute;
-    bottom: 0;
-    left: 20%;
-    width: 60%;
-    height: 2px;
-    background: #1d4ed8;
-    border-radius: 2px 2px 0 0;
+    background: linear-gradient(135deg, var(--nc, #1d7fc9), color-mix(in srgb, var(--nc, #1d7fc9) 70%, #0b1f3a));
+    color: #fff;
+    font-weight: 700;
+    box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--nc, #1d7fc9) 90%, transparent);
 }
 
-.sg-nav-ic { font-size: 15px; }
-.sg-nav-ic--grp { color: #64748b; }
-.sg-nav-link.is-active .sg-nav-ic { color: #1d4ed8 !important; }
+.sg-nav-ic { font-size: 15px; color: var(--nc, #64748b); }
+.sg-nav-link.is-active .sg-nav-ic, .sg-nav-link.is-active .sg-nav-caret { color: #fff !important; opacity: 1; }
+.sg-nav-link.is-active .sg-badge { background: #fff; color: #e3262b; }
 .sg-nav-caret { font-size: 9px; opacity: .6; transition: transform .2s; }
 .sg-nav-link:hover .sg-nav-caret { transform: rotate(180deg); }
 
@@ -431,12 +456,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     align-items: center;
     gap: 12px;
     flex: none;
-}
-/* Opciones centradas: logo y acciones ocupan lo mismo a cada lado */
-@media (min-width: 1101px) {
-    .sg-navbar__brand { flex: 1 1 0; min-width: max-content; }
-    .sg-navbar__actions { flex: 1 1 0; min-width: max-content; justify-content: flex-end; }
-    .sg-navbar__links { flex: 0 1 auto; justify-content: safe center; }
+    margin-left: auto;
 }
 
 .sg-navbar__burger {
@@ -464,23 +484,23 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     cursor: pointer;
     transition: all 0.2s;
 }
-.sg-user:hover { 
-    border-color: #cbd5e1; 
+.sg-user:hover {
+    border-color: #cbd5e1;
     background: #f1f5f9;
 }
 .sg-user__av {
     width: 34px;
     height: 34px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #1d7fc9, #0b3f6e);
+    background: linear-gradient(135deg, #f39200, #e0457b);
     color: #fff;
     display: grid;
     place-items: center;
     font-weight: 700;
     font-size: 13px;
 }
-.sg-user__txt { 
-    font-size: 14px; color: #0f172a; font-weight: 600; 
+.sg-user__txt {
+    font-size: 14px; color: #0f172a; font-weight: 600;
     max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .sg-user__caret { font-size: 10px; color: #94a3b8; }
@@ -497,14 +517,15 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     border: 1px solid #f1f5f9;
 }
 .usr-menu__head {
-    display: flex; align-items: center; gap: 12px; padding: 18px 16px; border-bottom: 1px solid #f1f5f9;
+    display: flex; align-items: center; gap: 12px; padding: 18px 16px;
+    background: linear-gradient(135deg, #0b3f6e 0%, #1d7fc9 60%, #12a4a0 100%);
 }
 .usr-menu__avatar {
-    width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(135deg, #1d7fc9, #0b3f6e); color: #fff;
-    display: grid; place-items: center; font-weight: 700; font-size: 16px; flex: none;
+    width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, #f39200, #e0457b); color: #fff;
+    display: grid; place-items: center; font-weight: 800; font-size: 16px; flex: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, .35);
 }
-.usr-menu__name { font-weight: 700; color: #0f172a; font-size: 15px; }
-.usr-menu__mail { color: #64748b; font-size: 12.5px; }
+.usr-menu__name { font-weight: 800; color: #fff; font-size: 15px; }
+.usr-menu__mail { color: rgba(255, 255, 255, .82); font-size: 12.5px; }
 .usr-menu__roles {
     padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid #f1f5f9;
 }
@@ -516,7 +537,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     border-bottom: 1px solid #f1f5f9;
 }
 .usr-menu__campus-lbl {
-    font-size: 11px; text-transform: uppercase; font-weight: 700; color: #94a3b8; 
+    font-size: 11px; text-transform: uppercase; font-weight: 700; color: #94a3b8;
     margin-bottom: 8px; display: flex; align-items: center; gap: 6px;
 }
 .usr-menu__campus-sel {
@@ -546,8 +567,10 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 8px;
     color: #475569; text-decoration: none; font-weight: 500; transition: background 0.2s;
 }
-.sg-mobile-link:hover, .sg-mobile-link.is-active { background: #f1f5f9; color: #0f172a; }
-.sg-mobile-ic { font-size: 18px; color: #64748b; }
+.sg-mobile-link:hover { background: color-mix(in srgb, var(--nc, #1d7fc9) 10%, #fff); color: #0f172a; }
+.sg-mobile-link.is-active { background: linear-gradient(135deg, var(--nc, #1d7fc9), color-mix(in srgb, var(--nc, #1d7fc9) 70%, #0b1f3a)); color: #fff; font-weight: 700; }
+.sg-mobile-ic { font-size: 18px; color: var(--nc, #64748b); }
+.sg-mobile-link.is-active .sg-mobile-ic { color: #fff; }
 
 /* ============ CONTENIDO ============ */
 .sg-content {
@@ -563,21 +586,22 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
 }
 
 /* ============ RESPONSIVE ============ */
-/* Muchas opciones (p. ej. docente con clase seleccionada): sin íconos y más juntas */
-.sg-navbar__links.is-compact { gap: 0; }
-.sg-navbar__links.is-compact .sg-nav-link { padding: 7px 8px; font-size: 13px; gap: 5px; }
+/* Muchas opciones (p. ej. docente con clase seleccionada): más juntas */
+.sg-navbar__links.is-compact { gap: 4px; }
+.sg-navbar__links.is-compact .sg-nav-link { padding: 8px 11px; font-size: 13.5px; gap: 6px; }
 .sg-navbar__links.is-compact .sg-nav-ic { font-size: 14px; }
 @media (max-width: 1500px) {
     .sg-user__txt { display: none; }
     .sg-user { padding: 4px 10px 4px 4px; }
-    .sg-navbar__brand { margin-right: 8px; }
+    .sg-navbar__links { margin: 0 14px 0 20px; padding-left: 18px; }
 }
 @media (max-width: 1340px) {
-    .sg-nav-link { padding: 8px 10px; font-size: 13.5px; gap: 6px; }
-    .sg-navbar__links { margin: 0 8px; gap: 2px; }
+    .sg-nav-link { padding: 8px 12px; font-size: 13.5px; gap: 6px; }
+    .sg-navbar__links { gap: 4px; }
 }
 @media (max-width: 1160px) {
-    .sg-nav-link { padding: 7px 7px !important; font-size: 12.5px !important; }
+    .sg-nav-link { padding: 7px 9px !important; font-size: 13px !important; }
+    .sg-navbar__links { margin: 0 10px 0 14px; padding-left: 12px; gap: 2px; }
 }
 
 @media (max-width: 1024px) {
@@ -594,7 +618,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll));
     min-width: 240px; border-radius: 14px !important; padding: 6px !important;
     box-shadow: 0 16px 36px -12px rgba(15, 23, 42, .25) !important; border: 1px solid #eef1f6;
 }
-.sg-navbar-dd .ant-dropdown-menu-item { border-radius: 10px !important; padding: 8px 10px !important; font-weight: 500; color: #334155 !important; }
+.sg-navbar-dd .ant-dropdown-menu-item { border-radius: 10px !important; padding: 8px 10px !important; margin: 2px 0 !important; font-weight: 500; color: #334155 !important; }
 .sg-navbar-dd .ant-dropdown-menu-item:hover { background: #f1f5f9 !important; }
 .sg-navbar-dd .ant-dropdown-menu-item-selected { background: #eff6ff !important; color: #1d4ed8 !important; font-weight: 650; }
 .sg-navbar-dd .ant-dropdown-menu-title-content { display: flex; align-items: center; gap: 10px; }

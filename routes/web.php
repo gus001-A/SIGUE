@@ -67,6 +67,24 @@ Route::middleware('auth')->group(function () {
     Route::post('/classroom/comentarios', [\App\Http\Controllers\ClassroomCommentController::class, 'store'])->middleware('throttle:60,1')->name('classroom.comentarios.store');
     Route::delete('/classroom/comentarios/{comment}', [\App\Http\Controllers\ClassroomCommentController::class, 'destroy'])->name('classroom.comentarios.destroy');
 
+    // ---------------- Banco de recursos y de preguntas (compartido) ----------------
+    Route::get('/banco/recursos/{resource}/archivo', [\App\Http\Controllers\BankController::class, 'file'])->name('banco.recursos.archivo');
+    Route::prefix('banco')->name('banco.')->middleware('perm:docencia.usar|banco.depurar')->group(function () {
+        Route::get('/', [\App\Http\Controllers\BankController::class, 'index'])->name('index');
+        Route::get('/recursos', [\App\Http\Controllers\BankController::class, 'resources'])->name('recursos');
+        Route::post('/recursos', [\App\Http\Controllers\BankController::class, 'storeResource'])->name('recursos.store');
+        Route::delete('/recursos/{resource}', [\App\Http\Controllers\BankController::class, 'destroyResource'])->name('recursos.destroy');
+        Route::get('/preguntas', [\App\Http\Controllers\BankController::class, 'questions'])->name('preguntas');
+        Route::post('/preguntas', [\App\Http\Controllers\BankController::class, 'storeQuestions'])->name('preguntas.store');
+        Route::delete('/preguntas/{question}', [\App\Http\Controllers\BankController::class, 'destroyQuestion'])->name('preguntas.destroy');
+        Route::get('/temas', [\App\Http\Controllers\BankController::class, 'topics'])->name('temas');
+        Route::post('/usado', [\App\Http\Controllers\BankController::class, 'used'])->name('usado');
+        Route::put('/clasificar', [\App\Http\Controllers\BankController::class, 'reclassify'])->name('clasificar');
+        // Cuentas de depuradores (las administra el superadministrador)
+        Route::post('/depuradores', [\App\Http\Controllers\BankController::class, 'storeCurator'])->name('depuradores.store');
+        Route::put('/depuradores/{user}', [\App\Http\Controllers\BankController::class, 'updateCurator'])->name('depuradores.update');
+    });
+
     // Plantel con el que se trabaja
     Route::post('/plantel', [\App\Http\Controllers\CampusController::class, 'switch'])->name('plantel.cambiar');
 
@@ -74,9 +92,11 @@ Route::middleware('auth')->group(function () {
     Route::prefix('archivos')->name('archivos.')->group(function () {
         Route::get('/logo/{institution}', [FileController::class, 'logo'])->name('logo');
         Route::get('/foto/{student}', [FileController::class, 'photo'])->name('foto');
+        Route::get('/foto-docente/{teacher}', [FileController::class, 'teacherPhoto'])->name('foto-docente');
         Route::get('/documento/{document}', [FileController::class, 'document'])->name('documento');
         Route::get('/tarea/{assignment}/{index?}', [FileController::class, 'assignment'])->whereNumber('index')->name('tarea');
         Route::get('/entrega/{submission}/{index?}', [FileController::class, 'submission'])->whereNumber('index')->name('entrega');
+        Route::get('/examen/{submission}/{question}/{index}', [FileController::class, 'exam'])->whereNumber('index')->name('examen');
         Route::get('/incidencia/{incident}', [FileController::class, 'incident'])->name('incidencia');
         Route::get('/material/{post}/{index?}', [FileController::class, 'material'])->whereNumber('index')->name('material');
     });
@@ -92,6 +112,27 @@ Route::middleware('auth')->group(function () {
         Route::put('/planteles/{campus}', [InstitutionController::class, 'updateCampus'])->name('planteles.update');
         Route::delete('/planteles/{campus}', [InstitutionController::class, 'destroyCampus'])->name('planteles.destroy');
         Route::post('/salir-institucion', [InstitutionController::class, 'leave'])->name('instituciones.leave');
+
+        // Usuarios de todas las instituciones y cuentas globales (administradores generales y depuradores)
+        Route::get('/usuarios', [Admin\UserController::class, 'index'])->name('usuarios.index');
+        Route::post('/usuarios', [Admin\UserController::class, 'store'])->name('usuarios.store');
+        Route::put('/usuarios/{user}', [Admin\UserController::class, 'update'])->name('usuarios.update');
+        Route::post('/usuarios/{user}/estado', [Admin\UserController::class, 'toggle'])->name('usuarios.toggle');
+        Route::post('/usuarios/{user}/contrasena', [Admin\UserController::class, 'resetPassword'])->name('usuarios.password');
+
+        // Pagos de las instituciones (cobranza de SIGUE a sus clientes)
+        Route::prefix('pagos')->name('pagos.')->controller(\App\Http\Controllers\Superadmin\BillingController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::put('/instituciones/{institution}', 'updateBilling')->name('condiciones');
+            Route::post('/cargos', 'storeCharge')->name('cargos.store');
+            Route::post('/cargos/generar', 'generate')->name('cargos.generar');
+            Route::put('/cargos/{charge}', 'updateCharge')->name('cargos.update');
+            Route::post('/cargos/{charge}/cancelar', 'cancelCharge')->name('cargos.cancelar');
+            Route::delete('/cargos/{charge}', 'destroyCharge')->name('cargos.destroy');
+            Route::post('/', 'storePayment')->name('store');
+            Route::delete('/{payment}', 'destroyPayment')->name('destroy');
+            Route::get('/{payment}/comprobante', 'receipt')->name('comprobante');
+        });
     });
 
     // ---------------- Dashboard institucional ----------------
@@ -128,6 +169,7 @@ Route::middleware('auth')->group(function () {
         Route::middleware('perm:tenant|docentes.editar')->group(function () {
             Route::post('/', [Admin\TeacherController::class, 'store'])->name('store');
             Route::put('/{teacher}', [Admin\TeacherController::class, 'update'])->name('update');
+            Route::post('/{teacher}', [Admin\TeacherController::class, 'update'])->name('update.foto'); // POST: admite foto (multipart)
             Route::delete('/{teacher}', [Admin\TeacherController::class, 'destroy'])->name('destroy');
         });
     });
@@ -217,6 +259,8 @@ Route::middleware('auth')->group(function () {
             Route::get('/', [Admin\SettingsController::class, 'edit'])->name('configuracion');
             Route::post('/', [Admin\SettingsController::class, 'update'])->name('configuracion.update');
             Route::put('/receso', [Admin\SettingsController::class, 'saveBreaks'])->name('configuracion.receso');
+            Route::get('/asignaturas/plantilla', [Admin\SubjectImportController::class, 'template'])->name('asignaturas.plantilla');
+            Route::post('/asignaturas/importar', [Admin\SubjectImportController::class, 'import'])->name('asignaturas.importar');
             Route::get('/catalogos/{catalog}', [Admin\CatalogController::class, 'index'])->name('catalogos.index');
             Route::post('/catalogos/{catalog}', [Admin\CatalogController::class, 'store'])->name('catalogos.store');
             Route::put('/catalogos/{catalog}/{id}', [Admin\CatalogController::class, 'update'])->name('catalogos.update');
@@ -236,6 +280,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [Docente\TeachingController::class, 'inicio'])->middleware('perm:docencia.usar')->name('inicio');
         Route::get('/clases', [Docente\TeachingController::class, 'clases'])->middleware('perm:docencia.usar')->name('clases');
         Route::get('/tutorias', [Docente\FollowUpController::class, 'tutorias'])->middleware('perm:docencia.usar')->name('tutorias');
+        Route::put('/grupos/{group}/horario', [Admin\GroupController::class, 'saveScheduleTeacher'])->middleware('perm:docencia.usar')->name('grupos.horario');
         Route::post('/tutorias', [Docente\FollowUpController::class, 'storeTutoria'])->middleware('perm:docencia.usar')->name('tutorias.store');
         Route::put('/tutorias/{session}', [Docente\FollowUpController::class, 'updateTutoria'])->middleware('perm:docencia.usar')->name('tutorias.update');
 
@@ -248,7 +293,18 @@ Route::middleware('auth')->group(function () {
             Route::get('/clases/{class}/incidencias', [Docente\TeachingController::class, 'incidencias'])->name('clase.incidencias');
             Route::get('/clases/{class}/alumnos', [Docente\TeachingController::class, 'alumnos'])->name('clase.alumnos');
             Route::post('/clases/{class}/asistencia', [Docente\AttendanceController::class, 'store'])->name('asistencia.store');
+            Route::get('/clases/{class}/anotaciones', [Docente\NoteController::class, 'index'])->name('anotaciones.index');
+            Route::post('/clases/{class}/anotaciones', [Docente\NoteController::class, 'store'])->middleware('throttle:120,1')->name('anotaciones.store');
+            Route::delete('/anotaciones/{note}', [Docente\NoteController::class, 'destroy'])->name('anotaciones.destroy');
             Route::get('/clases/{class}/asistencia/reporte', [Docente\AttendanceController::class, 'report'])->name('asistencia.reporte');
+            Route::post('/clases/{class}/color', [Docente\TeachingController::class, 'color'])->name('clase.color');
+            Route::post('/clases/{class}/ajustes', [Docente\TeachingController::class, 'settings'])->name('clase.ajustes');
+            Route::get('/clases/{class}/reportes/calificaciones', [Docente\ClassReportController::class, 'calificaciones'])->name('reportes.calificaciones');
+            Route::get('/clases/{class}/reportes/alumno/{student}', [Docente\ClassReportController::class, 'alumno'])->whereNumber('student')->name('reportes.alumno');
+            Route::get('/clases/{class}/reportes/opciones', [Docente\ClassReportController::class, 'opciones'])->name('reportes.opciones');
+            Route::get('/clases/{class}/reportes/entregas', [Docente\ClassReportController::class, 'entregas'])->name('reportes.entregas');
+            Route::get('/clases/{class}/reportes/top', [Docente\ClassReportController::class, 'ranking'])->name('reportes.top');
+            Route::get('/clases/{class}/reportes/anual', [Docente\ClassReportController::class, 'anual'])->name('reportes.anual');
             Route::post('/clases/{class}/actividades', [Docente\ClassroomController::class, 'store'])->name('actividades.store');
             Route::post('/actividades/{assignment}', [Docente\ClassroomController::class, 'update'])->name('actividades.update');
             Route::delete('/actividades/{assignment}', [Docente\ClassroomController::class, 'destroy'])->name('actividades.destroy');
@@ -256,6 +312,10 @@ Route::middleware('auth')->group(function () {
             Route::get('/actividades/{assignment}/entregas/{student}', [Docente\ClassroomController::class, 'work'])->whereNumber('student')->name('actividades.entrega');
             Route::get('/actividades/{assignment}', [Docente\ClassroomController::class, 'show'])->name('actividad');
             Route::post('/actividades/{assignment}/calificar', [Docente\ClassroomController::class, 'grade'])->name('actividades.calificar');
+            Route::post('/actividades/{assignment}/reabrir', [Docente\ClassroomController::class, 'reopen'])->name('actividades.reabrir');
+            Route::get('/clases/{class}/banco-preguntas', [Docente\ClassroomController::class, 'bank'])->name('examenes.banco');
+            Route::get('/clases/{class}/examenes/nuevo', [Docente\ClassroomController::class, 'examNew'])->name('examenes.nuevo');
+            Route::get('/examenes/{assignment}/editar', [Docente\ClassroomController::class, 'examEdit'])->name('examenes.editar');
             Route::post('/clases/{class}/publicaciones', [Docente\StreamController::class, 'store'])->name('publicaciones.store');
             Route::post('/clases/{class}/temas', [Docente\TopicController::class, 'store'])->name('temas.store');
             Route::put('/temas/{topic}', [Docente\TopicController::class, 'update'])->name('temas.update');
@@ -274,11 +334,17 @@ Route::middleware('auth')->group(function () {
     Route::prefix('portal')->name('portal.')->middleware('perm:portal.alumno|portal.tutor')->group(function () {
         Route::get('/', [PortalController::class, 'inicio'])->name('inicio');
         Route::get('/calificaciones', [PortalController::class, 'calificaciones'])->name('calificaciones');
+        Route::get('/calificaciones/{class}', [PortalController::class, 'calificacion'])->name('calificacion');
         Route::get('/clases', [PortalController::class, 'clases'])->name('clases');
         Route::get('/tareas', [PortalController::class, 'tareas'])->name('tareas');
         Route::post('/tareas/{assignment}/entregar', [PortalController::class, 'entregar'])->name('entregar');
         Route::get('/tareas/{assignment}', [PortalController::class, 'tarea'])->name('tarea');
         Route::post('/tareas/{assignment}/anular', [PortalController::class, 'anular'])->name('anular');
+        Route::get('/examenes/{assignment}', [PortalController::class, 'examen'])->name('examen');
+        Route::post('/examenes/{assignment}/guardar', [PortalController::class, 'guardarExamen'])->middleware('throttle:120,1')->name('examen.guardar');
+        Route::post('/examenes/{assignment}/responder', [PortalController::class, 'responderExamen'])->name('examen.responder');
+        Route::post('/examenes/{assignment}/archivo', [PortalController::class, 'subirArchivoExamen'])->middleware('throttle:30,1')->name('examen.archivo');
+        Route::post('/examenes/{assignment}/archivo/quitar', [PortalController::class, 'quitarArchivoExamen'])->name('examen.archivo.quitar');
         Route::get('/horario', [PortalController::class, 'horario'])->name('horario');
         Route::get('/asistencias', [PortalController::class, 'asistencias'])->name('asistencias');
         Route::get('/incidencias', [PortalController::class, 'incidencias'])->name('incidencias');
@@ -289,11 +355,14 @@ Route::middleware('auth')->group(function () {
 
     // ---------------- App del docente (solo lo indispensable: hoy, clases, pasar lista y calificar) ----------------
     Route::get('/app/entrar', [\App\Http\Controllers\AppController::class, 'entrar'])->name('app.entrar');
+    // Mensajes en la app (alumnos, tutores y docentes): misma bandeja y chat que la web
+    Route::get('/app/mensajes', [MessageController::class, 'index'])->middleware('perm:mensajes.usar')->name('app.mensajes');
     Route::prefix('app/docente')->name('app.docente.')->middleware('perm:docencia.usar')->group(function () {
         Route::get('/', [Docente\TeachingController::class, 'inicio'])->name('inicio');
         Route::get('/clases', [Docente\TeachingController::class, 'clases'])->name('clases');
         Route::get('/clases/{class}', [Docente\TeachingController::class, 'classroom'])->name('clase');
         Route::get('/clases/{class}/lista', [Docente\TeachingController::class, 'asistencia'])->name('lista');
+        Route::get('/clases/{class}/calificaciones', [Docente\TeachingController::class, 'evaluacion'])->name('evaluacion');
         Route::get('/actividades/{assignment}', [Docente\ClassroomController::class, 'show'])->name('actividad');
         Route::get('/avisos', [\App\Http\Controllers\AppController::class, 'avisos'])->name('avisos');
         Route::get('/yo', [\App\Http\Controllers\AppController::class, 'yo'])->name('yo');
@@ -304,7 +373,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [PortalController::class, 'clases'])->name('clases');
         Route::get('/pendientes', [PortalController::class, 'tareas'])->name('pendientes');
         Route::get('/tareas/{assignment}', [PortalController::class, 'tarea'])->name('tarea');
+        Route::get('/examenes/{assignment}', [PortalController::class, 'examen'])->name('examen');
         Route::get('/horario', [PortalController::class, 'horario'])->name('horario');
+        Route::get('/calificaciones', [PortalController::class, 'calificaciones'])->name('calificaciones');
+        Route::get('/calificaciones/{class}', [PortalController::class, 'calificacion'])->name('calificacion');
         Route::get('/avisos', [PortalController::class, 'avisos'])->name('avisos');
         Route::get('/yo', [PortalController::class, 'inicio'])->name('perfil');
     });

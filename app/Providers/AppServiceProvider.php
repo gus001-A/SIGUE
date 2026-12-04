@@ -27,5 +27,10 @@ class AppServiceProvider extends ServiceProvider
         if (str_starts_with((string) config('app.url'), 'https://')) {
             URL::forceScheme('https');
         }
+
+        // Recordatorios de entrega de tareas (sin cron): se revisan al terminar las peticiones web.
+        if (! $this->app->runningInConsole()) {
+            $this->app->terminating(fn () => \App\Support\TaskReminders::maybeRun());
+        }
     }
 }

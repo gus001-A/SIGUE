@@ -16,10 +16,13 @@ const props = defineProps({ groups: Array, schoolYearId: [Number, null], options
 
 const open = ref(false);
 const editing = ref(null);
-const blank = () => ({ school_year_id: props.schoolYearId, grade_id: null, tutor_teacher_id: null, name: '', shift: 'matutino', capacity: 35, with_subjects: true });
+const blank = () => ({ school_year_id: props.schoolYearId, grade_id: null, tutor_teacher_id: null, english_teacher_id: null, pe_teacher_id: null,
+    name: '', shift: 'matutino', capacity: 35, with_subjects: true });
+// Primaria: un solo docente imparte todas las asignaturas (opcional: docente de inglés y de educación física)
+const isPrimaria = computed(() => /primaria/i.test(props.options.grades.find((g) => g.value === form.grade_id)?.level ?? ''));
 const form = useForm(blank());
 const err = (k) => ({ 'validate-status': form.errors[k] ? 'error' : undefined, help: form.errors[k] });
-const SHIFTS = [{ value: 'matutino', label: 'Matutino' }, { value: 'vespertino', label: 'Vespertino' }, { value: 'nocturno', label: 'Nocturno' }, { value: 'mixto', label: 'Mixto' }];
+const SHIFTS = [{ value: 'matutino', label: 'Matutino' }, { value: 'vespertino', label: 'Vespertino' }];
 const PALETTE = ['#1d7fc9', '#14a39a', '#2e9b43', '#f39200', '#e3262b', '#7c4ddb', '#e0457b', '#0f5a99'];
 const colorOf = (g) => PALETTE[(g.grade_id ?? 0) % PALETTE.length];
 
@@ -112,11 +115,24 @@ const columns = [
                 <a-form-item label="Turno" v-bind="err('shift')"><a-select v-model:value="form.shift" :options="SHIFTS" /></a-form-item>
                 <a-form-item label="Capacidad" v-bind="err('capacity')"><a-input-number v-model:value="form.capacity" :min="1" /></a-form-item>
                 
-                <a-form-item label="Docente tutor del grupo" v-bind="err('tutor_teacher_id')">
+                <a-form-item :label="isPrimaria ? 'Docente del grupo (imparte todas las asignaturas)' : 'Docente tutor del grupo'" v-bind="err('tutor_teacher_id')">
                     <a-select v-model:value="form.tutor_teacher_id" allow-clear show-search option-filter-prop="label" :options="options.teachers"><template #suffixIcon><CrownOutlined /></template></a-select>
                 </a-form-item>
-                
-                <a-form-item label="Asignaturas" class="full">
+
+                <template v-if="isPrimaria">
+                    <div class="full prim">
+                        <b><BookOutlined /> Primaria</b>
+                        <span>El docente del grupo da todas las asignaturas y él mismo arma su horario. Si quieres, inglés y educación física pueden tener su propio docente.</span>
+                    </div>
+                    <a-form-item label="Docente de inglés (opcional)" v-bind="err('english_teacher_id')">
+                        <a-select v-model:value="form.english_teacher_id" allow-clear show-search option-filter-prop="label" :options="options.teachers" placeholder="El docente del grupo" />
+                    </a-form-item>
+                    <a-form-item label="Docente de educación física (opcional)" v-bind="err('pe_teacher_id')">
+                        <a-select v-model:value="form.pe_teacher_id" allow-clear show-search option-filter-prop="label" :options="options.teachers" placeholder="El docente del grupo" />
+                    </a-form-item>
+                </template>
+
+                <a-form-item v-if="!isPrimaria" label="Asignaturas" class="full">
                     <a-checkbox v-if="!editing" v-model:checked="form.with_subjects"><BookOutlined style="color: #f39200" /> Asignar las del grado</a-checkbox>
                     <span v-else class="sg-muted"><ClockCircleOutlined /> Se gestionan dentro del grupo</span>
                 </a-form-item>
@@ -126,6 +142,8 @@ const columns = [
 </template>
 
 <style scoped>
+.prim { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; margin-bottom: 14px; border-radius: 12px; background: #f0faf3; border: 1px solid #bfe5c9; font-size: 12.5px; color: #35603f; }
+.prim b { color: #2e9b43; display: inline-flex; gap: 6px; align-items: center; }
 .cell-group { display: flex; align-items: center; gap: 12px; }
 .badge { width: 40px; height: 40px; border-radius: 12px; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 16px; flex: none; box-shadow: 0 6px 14px -8px rgba(11, 47, 85, .6); }
 .group-label { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }

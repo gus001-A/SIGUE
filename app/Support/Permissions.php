@@ -58,6 +58,7 @@ class Permissions
         ],
         'SIGUE' => [
             'instituciones.gestionar' => 'Administrar instituciones, licencias y suscripciones',
+            'banco.depurar' => 'Depurar el banco de recursos y preguntas (consultar, corregir y eliminar)',
         ],
     ];
 
@@ -82,6 +83,9 @@ class Permissions
         ]],
         'alumno' => ['Alumno', 'Calificaciones, tareas, horarios, asistencias y documentos', 6, [
             'portal.alumno', 'mensajes.usar',
+        ]],
+        'depurador' => ['Depurador del banco', 'Solo consulta, corrige y elimina recursos y preguntas del banco', 7, [
+            'banco.depurar',
         ]],
     ];
 

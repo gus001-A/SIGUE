@@ -29,7 +29,7 @@ class Options
     public static function grades(): array
     {
         return Grade::orderBy('order')->get(['id', 'name', 'level'])
-            ->map(fn ($g) => ['value' => $g->id, 'label' => trim($g->name . ' ' . ($g->level ?? ''))])->all();
+            ->map(fn ($g) => ['value' => $g->id, 'label' => trim($g->name . ' ' . ($g->level ?? '')), 'level' => $g->level])->all();
     }
 
     public static function groups(?int $schoolYearId = null, ?int $gradeId = null): array

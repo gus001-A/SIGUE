@@ -39,7 +39,7 @@ class HandleInertiaRequests extends Middleware
                     'last_login' => $user->last_login_at?->format('d/m/Y H:i'),
                     'email' => $user->email,
                     // Foto del alumno (si el usuario es alumno) para el avatar del menú
-                    'photo_url' => $user->student?->photoUrl(),
+                    'photo_url' => $user->student?->photoUrl() ?? $user->teacher?->photoUrl(),
                     'roles' => $user->roles->map(fn ($r) => ['slug' => $r->slug, 'name' => $r->name])->values(),
                     'role_label' => $this->roleLabel($user),
                     'is_superadmin' => $user->isSuperAdmin(),

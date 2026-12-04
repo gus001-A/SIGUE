@@ -17,11 +17,12 @@ const props = defineProps({
     group: { type: Object, required: true },      // { id, label, shift, break: {start, end} | null }
     classes: { type: Array, required: true },     // [{ id, subject, teacher, hours_per_week, schedules: [{day_of_week, starts_at, ends_at, room}] }]
     colorOf: { type: Function, required: true },
+    saveRoute: { type: String, default: 'grupos.horario' }, // el docente de primaria usa docente.grupos.horario
 });
 const emit = defineEmits(['update:open']);
 
 const DAYS = [{ v: 1, l: 'Lunes' }, { v: 2, l: 'Martes' }, { v: 3, l: 'Miércoles' }, { v: 4, l: 'Jueves' }, { v: 5, l: 'Viernes' }, { v: 6, l: 'Sábado' }];
-const START = { matutino: '07:00', vespertino: '13:00', nocturno: '18:00', mixto: '08:00' };
+const START = { matutino: '07:00', vespertino: '13:00' };
 const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const toTime = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
@@ -131,7 +132,7 @@ function save() {
         return r && days.value.some((d) => d.v === Number(day)) ? { class_id: v.classId, day: Number(day), starts_at: r.start, ends_at: r.end, room: v.room } : null;
     }).filter(Boolean);
     saving.value = true;
-    router.put(route('grupos.horario', props.group.id), { entries }, {
+    router.put(route(props.saveRoute, props.group.id), { entries }, {
         preserveScroll: true,
         onSuccess: (p) => { if (!p.props.flash?.error) emit('update:open', false); },
         onFinish: () => (saving.value = false),

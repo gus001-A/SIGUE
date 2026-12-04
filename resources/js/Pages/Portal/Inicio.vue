@@ -9,7 +9,7 @@ import { computed } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import {
     TrophyOutlined, CalendarOutlined, BookOutlined, WalletOutlined, RightOutlined, CheckCircleFilled,
-    FileTextOutlined, ProjectOutlined, ExperimentOutlined, EnvironmentOutlined, InboxOutlined, UserOutlined, MobileOutlined, ClockCircleOutlined, ReadOutlined,
+    FileTextOutlined, ProjectOutlined, ExperimentOutlined, FormOutlined, EnvironmentOutlined, InboxOutlined, UserOutlined, MobileOutlined, ClockCircleOutlined, ReadOutlined,
 } from '@ant-design/icons-vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import PortalHeader from '@/Components/PortalHeader.vue';
@@ -30,7 +30,7 @@ const dl = new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', m
 const dateLabel = dl.charAt(0).toUpperCase() + dl.slice(1);
 const THEMES = ['#1967d2', '#188038', '#e37400', '#7c4ddb', '#c5221f', '#129eaf', '#d01884', '#5f6368'];
 const theme = (i) => THEMES[i % THEMES.length];
-const TYPE_ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined };
+const TYPE_ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined, examen: FormOutlined };
 
 const metrics = computed(() => [
     { label: 'Promedio', value: props.summary.average !== null ? num(props.summary.average) : '—', icon: TrophyOutlined, c: '#188038', to: 'portal.calificaciones' },
@@ -54,12 +54,28 @@ const isMobile = typeof window !== 'undefined' && window.innerWidth < 900;
                     <p>{{ student.group }}<template v-if="student.school_year"> · Ciclo {{ student.school_year }}</template></p>
                     <div class="hh__chips">
                         <span class="hh__chip"><ClockCircleOutlined /> {{ today.length }} clase(s) hoy</span>
-                        <span class="hh__chip" :class="summary.pending ? 'warn' : 'ok'"><BookOutlined /> {{ summary.pending ? `${summary.pending} tarea(s) por entregar` : 'Sin tareas pendientes' }}</span>
+                        <span class="hh__chip" :class="summary.pending ? 'warn' : 'ok'"><BookOutlined /> {{ summary.pending ? `${summary.pending} por entregar${summary.late ? ` · ${summary.late} vencida${summary.late === 1 ? '' : 's'}` : ''}` : 'Sin tareas pendientes' }}</span>
                     </div>
                     <Link v-if="isMobile" :href="route('app.clases')" class="hh__app"><MobileOutlined /> Abrir la app</Link>
                 </div>
                 <span class="hh__art"><img v-if="student.photo_url" :src="student.photo_url" alt="" class="hh__photo" /><ReadOutlined v-else /></span>
             </header>
+
+            <section class="dsec dsec--first">
+                <header class="dc__h"><h2>Mis clases</h2><Link :href="route('portal.clases')" class="dc__more">Classroom <RightOutlined /></Link></header>
+                <div class="cg">
+                    <Link v-for="(c, i) in classes" :key="c.id" :href="route('portal.clases', { clase: c.id })" class="cc" :style="{ '--c': theme(i) }">
+                        <div class="cc__top"><b>{{ c.subject }}</b><small>{{ c.teacher }}</small></div>
+                        <div class="cc__tasks">
+                            <Link v-for="u in c.upcoming ?? []" :key="u.id" :href="route('portal.tarea', u.id)" class="cc__up" :class="{ late: u.overdue }" @click.stop>
+                                <small>{{ u.due }}</small><span>{{ u.title }}</span>
+                            </Link>
+                            <small v-if="c.pending > (c.upcoming ?? []).length" class="cc__more">y {{ c.pending - c.upcoming.length }} más</small>
+                            <span v-if="!c.pending" class="cc__ok"><CheckCircleFilled /> Sin trabajo pendiente</span>
+                        </div>
+                    </Link>
+                </div>
+            </section>
 
             <div class="dm">
                 <Link v-for="m in metrics" :key="m.label" :href="route(m.to)" class="dm__i" :style="{ '--c': m.c }">
@@ -93,21 +109,6 @@ const isMobile = typeof window !== 'undefined' && window.innerWidth < 900;
                 </section>
             </div>
 
-            <section class="dsec">
-                <header class="dc__h"><h2>Mis clases</h2><Link :href="route('portal.clases')" class="dc__more">Classroom <RightOutlined /></Link></header>
-                <div class="cg">
-                    <Link v-for="(c, i) in classes" :key="c.id" :href="route('portal.clases', { clase: c.id })" class="cc" :style="{ '--c': theme(i) }">
-                        <div class="cc__top"><b>{{ c.subject }}</b><small>{{ c.teacher }}</small></div>
-                        <div class="cc__tasks">
-                            <Link v-for="u in c.upcoming ?? []" :key="u.id" :href="route('portal.tarea', u.id)" class="cc__up" :class="{ late: u.overdue }" @click.stop>
-                                <small>{{ u.due }}</small><span>{{ u.title }}</span>
-                            </Link>
-                            <small v-if="c.pending > (c.upcoming ?? []).length" class="cc__more">y {{ c.pending - c.upcoming.length }} más</small>
-                            <span v-if="!c.pending" class="cc__ok"><CheckCircleFilled /> Sin trabajo pendiente</span>
-                        </div>
-                    </Link>
-                </div>
-            </section>
 
             <div class="dg one">
                 <section class="dc">

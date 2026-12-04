@@ -18,7 +18,7 @@ const breaks = useForm({
     breaks: (props.campus?.breaks ?? []).map((b) => ({ ...b, duration: b.start && b.end ? toMin(b.end) - toMin(b.start) : null })),
 });
 const DURATIONS = [10, 15, 20, 25, 30, 40, 45, 60].map((m) => ({ value: m, label: m === 60 ? '1 hora' : `${m} minutos` }));
-const SHIFT_COLOR = { matutino: '#f39200', vespertino: '#7c4ddb', nocturno: '#0b3f6e', mixto: '#14a39a' };
+const SHIFT_COLOR = { matutino: '#f39200', vespertino: '#7c4ddb' };
 function syncEnd(b) {
     if (b.start && !b.duration) b.duration = 30;
     b.end = b.start && b.duration ? toHHMM(toMin(b.start) + b.duration) : null;

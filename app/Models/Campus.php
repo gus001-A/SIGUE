@@ -13,7 +13,7 @@ class Campus extends Model
     protected $guarded = ['id'];
     protected $casts = ['is_active' => 'boolean', 'breaks' => 'array'];
 
-    public const SHIFTS = ['matutino' => 'Matutino', 'vespertino' => 'Vespertino', 'nocturno' => 'Nocturno', 'mixto' => 'Mixto'];
+    public const SHIFTS = ['matutino' => 'Matutino', 'vespertino' => 'Vespertino']; // Solo existen estos dos turnos
 
     /** Receso del turno: ['start' => 'HH:MM', 'end' => 'HH:MM'] o null si no está configurado. */
     public function breakFor(?string $shift): ?array

@@ -41,7 +41,7 @@ async function installNow() {
     <!-- Franja en el celular -->
     <transition name="ia">
         <div v-if="banner && strip" class="ia-strip">
-            <img src="/images/pwa/icon-192.png" alt="" class="ia-ic" />
+            <img :src="urlApp('/images/pwa/icon-192.png')" alt="" class="ia-ic" />
             <div class="ia-txt">
                 <b>Instala la app de SIGUE</b>
                 <small>Acceso directo desde tu pantalla de inicio</small>
@@ -53,7 +53,7 @@ async function installNow() {
 
     <a-modal v-model:open="modal" width="460px" centered :footer="null">
         <template #title>
-            <div class="ia-title"><img src="/images/pwa/icon-192.png" alt="" class="ia-logo" /><div>Instalar SIGUE<small>Como una app, con su propio ícono</small></div></div>
+            <div class="ia-title"><img :src="urlApp('/images/pwa/icon-192.png')" alt="" class="ia-logo" /><div>Instalar SIGUE<small>Como una app, con su propio ícono</small></div></div>
         </template>
 
         <a-alert v-if="pwa.installed" type="success" show-icon message="Ya estás usando la app instalada." />

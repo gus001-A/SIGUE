@@ -47,7 +47,8 @@ class ReportController extends Controller
         $filters = array_intersect_key($filters, array_flip($def[3]));
 
         // Parámetros obligatorios para poder construir el reporte
-        $required = ['calificaciones' => ['group_id' => 'un grupo', 'period_id' => 'un periodo'], 'kardex' => ['student_id' => 'un alumno']][$report] ?? [];
+        $required = ['calificaciones' => ['group_id' => 'un grupo', 'period_id' => 'un periodo'], 'boleta_general' => ['group_id' => 'un grupo'],
+            'kardex' => ['student_id' => 'un alumno']][$report] ?? [];
         $missing = collect($required)->reject(fn ($label, $k) => ! empty($filters[$k]))->values()->all();
 
         return Inertia::render('Reportes/Ver', [

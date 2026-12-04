@@ -88,7 +88,7 @@ class TeachingController extends Controller
             'classes' => $classes->map(fn ($c) => [
                 'id' => $c->id, 'subject' => $c->subject?->name, 'group' => $c->group?->label, 'shift' => $c->group?->shift,
                 'students' => $c->group?->students()->count(), 'hours' => $c->schedules->count(),
-                'to_grade' => (int) ($perClass[$c->id] ?? 0), 'level' => $c->group?->grade?->level,
+                'to_grade' => (int) ($perClass[$c->id] ?? 0), 'level' => $c->group?->grade?->level, 'color' => $c->color,
             ]),
             'today' => $todaySchedule,
             'toGrade' => $toGrade,
@@ -120,10 +120,17 @@ class TeachingController extends Controller
                 'id' => $c->id, 'subject' => $c->subject?->name, 'code' => $c->subject?->code, 'group' => $c->group?->label,
                 'shift' => $c->group?->shift, 'students' => $c->group?->students()->count(),
                 'assignments' => $c->assignments()->count(), 'to_grade' => (int) ($toGrade[$c->id] ?? 0),
-                'level' => $c->group?->grade?->level,
+                'level' => $c->group?->grade?->level, 'color' => $c->color,
             ]),
             'schedule' => $schedule,
             'days' => Schedule::DAYS,
+            // Receso: solo si todas sus clases son del mismo plantel y turno
+            'break' => ($gs = $classes->pluck('group')->filter()->unique(fn ($g) => $g->campus_id . $g->shift))->count() === 1
+                ? $gs->first()->campus()->first()?->breakFor($gs->first()->shift) : null,
+            // Primaria: el docente puede arreglar el horario de sus grupos
+            'scheduleGroups' => $classes->pluck('group')->filter()->unique('id')
+                ->filter(fn ($g) => \App\Http\Controllers\Admin\GroupController::teacherCanEditSchedule($request->user(), $g))
+                ->map(fn ($g) => app(\App\Http\Controllers\Admin\GroupController::class)->builderData($g))->values(),
         ]);
     }
 
@@ -216,6 +223,13 @@ class TeachingController extends Controller
                     'retardos' => (int) $r->retardos, 'justificadas' => (int) $r->justificadas,
                     'updated' => $r->updated ? Carbon::parse($r->updated)->format('d/m/Y H:i') : null]),
         ];
+        // Quién faltó, llegó tarde o justificó en cada pase de lista del historial
+        $hist = collect($data['attendance']['history']);
+        $noPresentes = $hist->isEmpty() ? collect() : Attendance::where('group_subject_id', $class->id)->where('status', '!=', 'presente')
+            ->where('date', '>=', $hist->min('date'))->get(['date', 'session', 'student_id', 'status', 'notes'])
+            ->groupBy(fn ($a) => Carbon::parse($a->date)->toDateString() . '|' . $a->session);
+        $data['attendance']['history'] = $hist->map(fn ($h) => [...$h, 'ausentes' => ($noPresentes[$h['date'] . '|' . $h['session']] ?? collect())
+            ->map(fn ($a) => ['student_id' => $a->student_id, 'status' => $a->status, 'notes' => $a->notes])->values()])->values();
         $data['options'] = ['attendanceStatuses' => Options::from(Attendance::STATUSES)];
 
         return Inertia::render($this->view($request, 'Docente/Clase/Asistencia', 'App/Docente/Lista'), $data);
@@ -225,16 +239,22 @@ class TeachingController extends Controller
     {
         $data = $this->base($request, $class, 'classroom');
         $data['assignments'] = Assignment::withCount(['submissions', 'submissions as graded_count' => fn ($q) => $q->whereNotNull('score')])
-            ->with('criterion:id,name')->where('group_subject_id', $class->id)->latest('due_at')->get()
+            ->with('criterion:id,name', 'topic:id,name')->where('group_subject_id', $class->id)->latest('due_at')->get()
             ->map(fn ($a) => [
-                ...$a->only(['id', 'type', 'title', 'description', 'max_score', 'is_published', 'period_id', 'topic_id', 'evaluation_criterion_id']),
+                ...$a->only(['id', 'type', 'title', 'description', 'max_score', 'is_published', 'period_id', 'topic_id', 'evaluation_criterion_id', 'notify_students', 'remind_before', 'accept_late']),
                 'due_at' => $a->due_at?->format('Y-m-d H:i'), 'due_label' => $a->due_at?->format('d/m/Y H:i'),
                 'overdue' => $a->due_at?->isPast(), 'criterion' => $a->criterion?->name,
                 'submissions_count' => $a->submissions_count, 'graded_count' => $a->graded_count,
                 'files' => $a->fileLinks('archivos.tarea'),
                 'rubric' => \App\Support\ClassroomFeed::rubric($a->rubric),
                 'links' => \App\Support\ClassroomFeed::links($a->links),
-                'created_ago' => $a->created_at?->diffForHumans(),
+                'questions' => $a->type === 'examen' ? ($a->questions ?? []) : null,
+                'quiz' => $a->type === 'examen' ? \App\Support\Quiz::settings($a->quiz_settings) : null,
+                'question_count' => $a->type === 'examen' ? \App\Support\Quiz::count($a->questions) : null,
+                'created_ago' => $a->created_at?->diffForHumans(), 'created_ts' => $a->created_at?->timestamp,
+                'created_date' => $a->created_at ? $a->created_at->isoFormat('D MMM YYYY') : null,
+                'edited_date' => $a->updated_at && $a->created_at && $a->updated_at->gt($a->created_at->copy()->addMinute()) ? $a->updated_at->isoFormat('D MMM YYYY') : null,
+                'topic' => $a->topic?->name,
                 'created_label' => $a->created_at?->isoFormat('D [de] MMM, HH:mm'),
                 'due_full' => $a->due_at ? ucfirst($a->due_at->calendar(null, ['sameDay' => '[Hoy], HH:mm', 'nextDay' => '[Mañana], HH:mm', 'lastDay' => '[Ayer], HH:mm', 'nextWeek' => 'dddd, HH:mm', 'lastWeek' => 'D [de] MMM YYYY, HH:mm', 'sameElse' => 'D [de] MMM YYYY, HH:mm'])) : null,
                 'students_total' => count($data['students']),
@@ -247,6 +267,7 @@ class TeachingController extends Controller
             'columns' => $published->map(fn ($a) => [
                 'id' => $a->id, 'title' => $a->title, 'type' => $a->type, 'max_score' => $a->max_score, 'has_rubric' => ! empty($a->rubric),
                 'due' => $a->due_at ? ucfirst($a->due_at->isoFormat('D MMM')) : 'Sin fecha', 'overdue' => (bool) $a->due_at?->isPast(),
+                'period_id' => $a->period_id,
             ])->values(),
             'cells' => collect($data['students'])->mapWithKeys(function ($st) use ($subs, $published) {
                 $mine = ($subs[$st['id']] ?? collect())->keyBy('assignment_id');
@@ -259,6 +280,25 @@ class TeachingController extends Controller
                     ]];
                 })];
             }),
+        ];
+
+        // Seguimiento (vista "Calificaciones y seguimiento"): pase de lista de hoy, conducta, participación,
+        // puntos extra y anotaciones por alumno en cada periodo
+        $class->loadMissing('schedules');
+        $today = today();
+        $todaySessions = $class->schedules->where('day_of_week', $today->dayOfWeekIso)->sortBy('starts_at')->values();
+        $start = $todaySessions->isNotEmpty() ? substr($todaySessions->first()->starts_at, 0, 5) : null;
+        $data['seguimiento'] = [
+            'today' => [
+                'date' => $today->toDateString(), 'label' => ucfirst($today->isoFormat('ddd D [de] MMM')),
+                'has_class' => $todaySessions->isNotEmpty(), 'starts_at' => $start,
+                'not_started' => $start && now()->format('H:i') < $start,
+            ],
+            'attendance' => \App\Models\Attendance::where('group_subject_id', $class->id)->whereDate('date', $today)->where('session', 1)
+                ->pluck('status', 'student_id'),
+            'summary' => collect($data['periods'])->mapWithKeys(fn ($p) => [$p['value'] => \App\Models\ClassNote::summary($class->id, $p['value'])]),
+            'conducts' => Options::from(\App\Models\ClassNote::CONDUCTS),
+            'types' => Options::from(\App\Models\ClassNote::TYPES),
         ];
 
         // Temas del Classroom de esta clase
@@ -294,7 +334,7 @@ class TeachingController extends Controller
             'criterionSources' => Options::from(EvaluationCriterion::SOURCES),
         ];
 
-        return Inertia::render('Docente/Clase/Evaluacion', $data);
+        return Inertia::render($this->view($request, 'Docente/Clase/Evaluacion', 'App/Docente/Evaluacion'), $data);
     }
 
     public function incidencias(Request $request, GroupSubject $class)
@@ -340,7 +380,43 @@ class TeachingController extends Controller
         return Inertia::render('Docente/Clase/Alumnos', $data);
     }
 
-    /** Datos comunes de todas las secciones de una clase y registro de la "clase de trabajo". */
+    /** Ajustes de la clase que decide el docente (por ahora: si da o no puntos extra). */
+    public function settings(Request $request, GroupSubject $class)
+    {
+        abort_unless(\App\Support\Access::canManageClass($request->user(), $class), 403);
+        $data = $request->validate([
+            'extra_points' => 'required|boolean',
+            // Periodo a activar o desactivar (si no viene, se cambia para toda la clase)
+            'period_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('periods', 'id')->where('school_year_id', $class->group->school_year_id)],
+        ]);
+        $settings = $class->settings ?? [];
+        if (! empty($data['period_id'])) {
+            $off = array_diff($class->extraPointsOff(), [(int) $data['period_id']]);
+            if (! $data['extra_points']) {
+                $off[] = (int) $data['period_id'];
+            }
+            $settings['extra_points_off'] = array_values(array_unique($off));
+            $name = Period::find($data['period_id'])?->name;
+            $msg = $data['extra_points'] ? "Puntos extra activados en {$name}." : "Puntos extra desactivados en {$name}.";
+        } else {
+            $settings['extra_points'] = (bool) $data['extra_points'];
+            $msg = $data['extra_points'] ? 'Puntos extra activados en esta clase.' : 'Puntos extra desactivados en esta clase.';
+        }
+        $class->forceFill(['settings' => $settings])->save();
+
+        return back()->with('success', $msg);
+    }
+
+    /** Color personalizado de la clase (lo ven el docente y sus alumnos). */
+    public function color(Request $request, GroupSubject $class)
+    {
+        abort_unless(\App\Support\Access::canManageClass($request->user(), $class), 403);
+        $data = $request->validate(['color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/']], ['color.regex' => 'Elige un color válido.']);
+        $class->forceFill(['color' => $data['color'] ? strtolower($data['color']) : null])->save();
+
+        return back()->with('success', $data['color'] ? 'Color de la clase actualizado.' : 'La clase regresó a su color original.');
+    }
+
     public function base(Request $request, GroupSubject $class, string $section): array
     {
         abort_unless(Access::canManageClass($request->user(), $class), 403);
@@ -353,7 +429,8 @@ class TeachingController extends Controller
 
         return [
             'course' => [
-                'id' => $class->id, 'subject' => $class->subject?->name, 'group' => $class->group?->label, 'group_id' => $class->group_id,
+                'id' => $class->id, 'subject' => $class->subject?->name, 'group' => $class->group?->label, 'group_id' => $class->group_id, 'color' => $class->color,
+                'extra_points' => $class->givesExtraPoints(), 'extra_points_off' => $class->extraPointsOff(),
                 'school_year' => $class->group?->schoolYear?->name, 'teacher' => $class->teacher?->display_name,
                 'schedule' => $class->schedules->sortBy(['day_of_week', 'starts_at'])->map(fn ($s) => mb_substr(Schedule::DAYS[$s->day_of_week], 0, 3) . ' ' . substr($s->starts_at, 0, 5))->values(),
             ],

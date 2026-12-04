@@ -10,7 +10,10 @@ import { router, useForm } from '@inertiajs/vue3';
 import {
     FileTextOutlined, ProjectOutlined, ExperimentOutlined, LinkOutlined, PlayCircleFilled, FilePdfFilled, FileImageFilled, FileWordFilled,
     FileExcelFilled, FileFilled, PlusOutlined, CloseOutlined, UpOutlined, DownOutlined, TeamOutlined, UserOutlined,
+    FormOutlined, OrderedListOutlined, TrophyOutlined, FieldTimeOutlined,
 } from '@ant-design/icons-vue';
+import { Link } from '@inertiajs/vue3';
+import { examState } from '@/lib/exam';
 import MobileLayout from '@/Layouts/MobileLayout.vue';
 import MDialog from '@/Components/App/MDialog.vue';
 import RubricView from '@/Components/Classroom/RubricView.vue';
@@ -20,7 +23,8 @@ import { message } from '@/lib/notify';
 import { num } from '@/lib/format';
 
 const props = defineProps({ student: Object, children: Array, isGuardian: Boolean, item: Object, classId: Number, canSubmit: Boolean });
-const ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined };
+const ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined, examen: FormOutlined };
+const exam = computed(() => (props.item.exam ? examState(props.item, props.canSubmit) : null));
 const MAX = 5;
 const sub = computed(() => props.item.submission);
 const submitted = computed(() => !!sub.value?.submitted_at);
@@ -30,7 +34,7 @@ const status = computed(() => {
     if (submitted.value) return { t: sub.value?.status === 'tarde' ? 'Entregada con retraso' : 'Entregada', c: '#146c2e' };
     return props.item.overdue ? { t: 'Falta entregar', c: '#b3261e' } : { t: 'Asignada', c: '#146c2e' };
 });
-const editable = computed(() => props.canSubmit && (!submitted.value || graded.value));
+const editable = computed(() => props.canSubmit && !props.item.closed && (!submitted.value || graded.value));
 
 const form = useForm({ content: sub.value?.content ?? '', files: [], remove_files: [] });
 const kept = computed(() => (sub.value?.files ?? []).filter((f) => !form.remove_files.includes(f.index)));
@@ -126,7 +130,18 @@ const priv = ref([...(props.item.private ?? [])]);
         </div>
 
         <!-- Hoja inferior: Tu trabajo -->
-        <template #sheet>
+        <template v-if="exam" #sheet>
+            <section class="sh xs">
+                <div class="sh__h"><b>Tu examen</b><span :style="{ color: exam.c }">{{ exam.t }}</span></div>
+                <div class="xs__info">
+                    <span><OrderedListOutlined /> {{ item.exam.questions }} preguntas</span>
+                    <span><TrophyOutlined /> {{ num(item.exam.points) }} pts</span>
+                    <span v-if="item.exam.time_limit"><FieldTimeOutlined /> {{ item.exam.time_limit }} min</span>
+                </div>
+                <Link v-ripple :href="route('app.examen', item.id)" class="btn fill wide xs__go"><FormOutlined /> {{ exam.btn }}</Link>
+            </section>
+        </template>
+        <template v-else #sheet>
             <Transition name="scrim"><div v-if="sheet" class="scrim" @click="sheet = false" /></Transition>
             <section class="sh" :class="{ open: sheet }">
                 <button type="button" class="sh__grab" aria-label="Tu trabajo" @click="sheet = !sheet"><i /></button>
@@ -162,10 +177,11 @@ const priv = ref([...(props.item.private ?? [])]);
                             {{ graded ? 'Volver a enviar' : total ? 'Entregar' : 'Marcar como completada' }}
                         </button>
                     </template>
-                    <button v-else v-ripple type="button" class="btn out wide" @click="askUnsubmit">Anular la entrega</button>
+                    <button v-else-if="!item.closed" v-ripple type="button" class="btn out wide" @click="askUnsubmit">Anular la entrega</button>
                 </div>
                 <p v-if="!canSubmit" class="sh__ro">Solo consulta: {{ student?.first_name || 'el alumno' }} entrega sus tareas desde su propia cuenta.</p>
-                <p v-if="canSubmit && item.overdue && !submitted" class="sh__note">La fecha límite ya pasó: se marcará como entregada con retraso.</p>
+                <p v-if="canSubmit && item.closed" class="sh__note sh__closed">La fecha límite ya pasó y tu docente no acepta trabajos fuera de tiempo: ya no se puede subir nada.</p>
+                <p v-else-if="canSubmit && item.overdue && !submitted" class="sh__note">La fecha límite ya pasó: se marcará como entregada con retraso.</p>
 
                 <div v-if="sheet" class="sh__pv">
                     <div class="sh__pvh"><UserOutlined /> Comentarios privados</div>
@@ -183,58 +199,73 @@ const priv = ref([...(props.item.private ?? [])]);
 </template>
 
 <style scoped>
-.tk { padding: 8px 20px 0; display: flex; flex-direction: column; gap: 18px; }
-.tk__h { display: flex; flex-direction: column; gap: 6px; padding-bottom: 16px; border-bottom: 1px solid #e1e3e1; }
-.tk__ic { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; background: #d3e3fd; color: #0b57d0; margin-bottom: 6px; }
-.tk__ic.is-proyecto { background: #eaddff; color: #6750a4; }
-.tk__ic.is-actividad { background: #c4eed0; color: #146c2e; }
-.tk__h h1 { margin: 0; font-size: 26px; font-weight: 400; line-height: 1.25; color: var(--m-on); }
-.tk__h p { margin: 0; font-size: 14px; color: var(--m-on-var); }
-.tk__meta { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 14px; color: var(--m-on-var); margin-top: 4px; }
-.tk__pts { font-weight: 500; color: var(--m-on); }
-.tk__pts.ok { color: var(--m-success); }
-.tk__meta .late { color: var(--m-error); font-weight: 500; }
-.tk__d { margin: 0; font-size: 15px; line-height: 1.6; white-space: pre-wrap; color: var(--m-on); }
+.tk { padding: 8px 16px 0; display: flex; flex-direction: column; gap: 16px; }
+.tk__h { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 18px; background: var(--m-surface); border-radius: 22px; box-shadow: var(--m-shadow); }
+.tk__h::after { content: ''; position: absolute; right: -40px; top: -40px; width: 130px; height: 130px; border-radius: 50%; background: var(--m-primary-c); opacity: .7; }
+.tk__h > * { position: relative; z-index: 1; }
+.tk__ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-size: 20px; color: #fff; margin-bottom: 6px;
+    background: linear-gradient(135deg, #1d7fc9, #19a7b8); box-shadow: 0 8px 16px -10px rgba(29, 127, 201, .9); }
+.tk__ic.is-proyecto { background: linear-gradient(135deg, #7c4ddb, #a77bf0); box-shadow: 0 8px 16px -10px rgba(124, 77, 219, .9); }
+.tk__ic.is-actividad { background: linear-gradient(135deg, #2e9b43, #4cc36a); box-shadow: 0 8px 16px -10px rgba(46, 155, 67, .9); }
+.tk__h h1 { margin: 0; font-size: 23px; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; color: var(--m-on); }
+.tk__h p { margin: 0; font-size: 13.5px; font-weight: 500; color: var(--m-on-var); }
+.tk__meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12.5px; color: var(--m-on-var); margin-top: 6px; }
+.tk__meta > span { padding: 5px 11px; border-radius: 99px; background: var(--m-surface-2); font-weight: 700; }
+.tk__pts { color: var(--m-primary-d); }
+.tk__pts.ok { color: #fff; background: var(--m-success) !important; }
+.tk__meta .late { color: #fff; background: var(--m-error); }
+.tk__d { margin: 0; padding: 16px; background: var(--m-surface); border-radius: 20px; box-shadow: var(--m-shadow); font-size: 14.5px; line-height: 1.65; white-space: pre-wrap; color: #2a3a4f; }
 .tk__att { display: flex; flex-direction: column; gap: 10px; }
-.fc { display: flex; align-items: stretch; height: 64px; border: 1px solid var(--m-outline-var); border-radius: 12px; overflow: hidden; background: var(--m-surface); color: var(--m-on); }
+.fc { display: flex; align-items: stretch; height: 64px; border-radius: 16px; overflow: hidden; background: var(--m-surface); color: var(--m-on); box-shadow: var(--m-shadow); }
 .fc.sm { height: 58px; flex: 1; min-width: 0; }
-.fc.new { border-style: dashed; border-color: var(--m-primary); }
-.fc__th { position: relative; width: 72px; flex: none; display: grid; place-items: center; background: var(--m-surface-2); font-size: 26px; overflow: hidden; border-right: 1px solid var(--m-outline-var); }
+.fc.new { box-shadow: 0 0 0 2px var(--m-primary) inset, var(--m-shadow); }
+.fc__th { position: relative; width: 70px; flex: none; display: grid; place-items: center; background: var(--m-surface-2); font-size: 26px; overflow: hidden; }
 .fc__th img { width: 100%; height: 100%; object-fit: cover; }
 .fc__play { position: absolute; color: #fff; font-size: 22px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); }
 .fc__t { flex: 1; min-width: 0; padding: 0 14px; display: flex; flex-direction: column; justify-content: center; }
-.fc__t b { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fc__t small { font-size: 12px; color: var(--m-on-var); }
+.fc__t b { font-size: 13.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc__t small { font-size: 12px; font-weight: 500; color: var(--m-on-var); }
 .tk__rub :deep(.rb__head) { font-size: 16px; }
-.tk__row { display: flex; align-items: center; gap: 14px; padding: 14px 4px; border: 0; border-top: 1px solid #e1e3e1; background: none; font-family: inherit; font-size: 14px; font-weight: 500; color: var(--m-on); cursor: pointer; text-align: left; }
+.tk__row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 0; border-radius: 18px; background: var(--m-surface); box-shadow: var(--m-shadow); font-family: inherit;
+    font-size: 14px; font-weight: 700; color: var(--m-on); cursor: pointer; text-align: left; }
+.tk__row > .anticon:first-child { color: var(--m-primary); font-size: 16px; }
 .tk__rl { flex: 1; }
-.tk__cm { margin-top: -10px; }
+.tk__cm { margin-top: -6px; }
 .tk__space { height: 170px; }
 
-.scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .32); z-index: 8; }
+.scrim { position: absolute; inset: 0; background: rgba(15, 31, 51, .4); z-index: 8; }
 .scrim-enter-active, .scrim-leave-active { transition: opacity .2s; }
 .scrim-enter-from, .scrim-leave-to { opacity: 0; }
-.sh { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; background: var(--m-surface-1); border-radius: 28px 28px 0 0; box-shadow: 0 -2px 12px rgba(0, 0, 0, .14);
+.sh { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; background: var(--m-surface); border-radius: 28px 28px 0 0; box-shadow: 0 -12px 34px -10px rgba(15, 31, 51, .3);
     padding: 0 20px calc(16px + env(safe-area-inset-bottom)); max-height: 82%; overflow-y: auto; }
 .sh__grab { display: block; width: 100%; border: 0; background: none; padding: 12px 0 6px; cursor: pointer; }
-.sh__grab i { display: block; margin: 0 auto; width: 32px; height: 4px; border-radius: 2px; background: var(--m-outline); opacity: .45; }
-.sh__h { display: flex; align-items: center; gap: 10px; padding: 4px 0 12px; cursor: pointer; }
-.sh__h b { font-size: 20px; font-weight: 400; flex: 1; }
-.sh__h span { font-size: 13px; font-weight: 500; }
+.sh__grab i { display: block; margin: 0 auto; width: 40px; height: 5px; border-radius: 3px; background: var(--m-outline-var); }
+.sh__h { display: flex; align-items: center; gap: 10px; padding: 4px 0 14px; cursor: pointer; }
+.sh__h b { font-size: 18px; font-weight: 800; flex: 1; }
+.sh__h span { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 99px; background: var(--m-surface-2); background: color-mix(in srgb, currentColor 12%, #fff); }
 .sh__chev { color: var(--m-on-var); font-size: 12px; }
 .sh__body { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
-.sh__text { margin: 0; font-size: 13.5px; background: var(--m-surface); border-radius: 12px; padding: 10px 12px; white-space: pre-wrap; }
+.sh__text { margin: 0; font-size: 13.5px; background: var(--m-surface-1); border-radius: 14px; padding: 10px 12px; white-space: pre-wrap; }
 .sf { display: flex; align-items: center; gap: 4px; }
-.sf__x { width: 40px; height: 40px; border-radius: 50%; border: 0; background: none; color: var(--m-on-var); font-size: 16px; cursor: pointer; flex: none; }
-.sh__ro { margin: 0 0 4px; padding: 10px 12px; border-radius: 12px; background: #fef7e0; color: #5c3c00; font-size: 13px; line-height: 1.4; }
-.sh__err { margin: 0; font-size: 12.5px; color: var(--m-error); }
+.sf__x { width: 40px; height: 40px; border-radius: 12px; border: 0; background: var(--m-surface-2); color: var(--m-on-var); font-size: 15px; cursor: pointer; flex: none; margin-left: 4px; }
+.sh__ro { margin: 0 0 4px; padding: 11px 13px; border-radius: 14px; background: #fff4e0; color: #6b3d00; font-size: 13px; font-weight: 500; line-height: 1.45; }
+.sh__err { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--m-error); }
 .sh__note { margin: 8px 0 0; font-size: 12px; color: var(--m-on-var); text-align: center; }
 .sh__act { display: flex; gap: 10px; }
-.btn { flex: 1; height: 44px; border-radius: 22px; font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-.btn.out { border: 1px solid var(--m-outline); background: transparent; color: var(--m-primary); }
-.btn.fill { border: 0; background: var(--m-primary); color: #fff; }
+.btn { flex: 1; height: 48px; border-radius: 15px; font-family: inherit; font-size: 14px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn.out { border: 0; background: var(--m-primary-c); color: var(--m-primary-d); }
+.btn.fill { border: 0; background: var(--m-hero); color: #fff; box-shadow: 0 10px 20px -12px rgba(29, 127, 201, .95); }
 .btn:disabled { opacity: .45; cursor: default; }
-.sh__pv { margin-top: 18px; padding-top: 14px; border-top: 1px solid #e1e3e1; }
-.sh__pvh { display: flex; gap: 10px; align-items: center; font-size: 14px; font-weight: 500; margin-bottom: 8px; }
+.tk__ic.is-examen { background: linear-gradient(135deg, #7c4ddb, #1d7fc9); box-shadow: 0 8px 16px -10px rgba(124, 77, 219, .9); }
+.xs { padding-top: 16px; }
+.xs__info { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.xs__info span { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; font-weight: 700; padding: 6px 12px; border-radius: 99px; background: #f3effc; color: #5b3bb3; }
+.xs__info span:nth-child(2) { background: #fff1dc; color: #b35f00; }
+.xs__info span:nth-child(3) { background: #e3f5e8; color: #1f7a34; }
+.xs__go { width: 100%; text-decoration: none; background: linear-gradient(135deg, #7c4ddb, #5b3bb3) !important; box-shadow: 0 10px 20px -12px rgba(124, 77, 219, .95) !important; }
+.sh__pv { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--m-outline-var); }
+.sh__pvh { display: flex; gap: 10px; align-items: center; font-size: 14px; font-weight: 800; margin-bottom: 8px; }
+.sh__pvh .anticon { color: #7c4ddb; }
 .sh__thread :deep(.ct__head) { display: none; }
+.sh__closed { color: #c81e24 !important; font-weight: 600; }
 </style>

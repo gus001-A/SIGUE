@@ -33,6 +33,7 @@ class TeacherController extends Controller
                 ...$t->only(['id', 'employee_number', 'name', 'paternal_surname', 'maternal_surname', 'email', 'phone', 'curp', 'rfc',
                     'specialty', 'status', 'campus_id', 'gender', 'degree', 'career', 'alma_mater', 'professional_license']),
                 'full_name' => $t->full_name,
+                'photo_url' => $t->photoUrl(),
                 'display_name' => $t->display_name,
                 'title' => $t->title,
                 'degree_label' => Teacher::DEGREES[$t->degree][0] ?? null,
@@ -61,16 +62,51 @@ class TeacherController extends Controller
         ]);
     }
 
-    public function show(Teacher $teacher)
+    /** Ficha completa del docente: datos, formación, carga académica con horario y cuenta de acceso. */
+    public function show(Request $request, Teacher $teacher)
     {
-        $classes = GroupSubject::with(['group.grade', 'subject:id,name', 'schedules'])->where('teacher_id', $teacher->id)->get();
+        $teacher->load(['campus:id,name', 'user:id,email,last_login_at']);
+        $classes = GroupSubject::with(['group.grade', 'subject:id,name', 'schedules'])->where('teacher_id', $teacher->id)->get()
+            ->sortBy(fn ($c) => ($c->subject?->name ?? '') . ' ' . ($c->group?->label ?? ''))->values();
+        $days = \App\Models\Schedule::DAYS;
+        $minutes = fn ($s) => (strtotime($s->ends_at) - strtotime($s->starts_at)) / 60;
 
-        return response()->json([
-            'teacher' => $teacher->full_name,
+        $schedule = $classes->flatMap(fn ($c) => $c->schedules->map(fn ($s) => [
+            'day' => (int) $s->day_of_week, 'day_name' => $days[$s->day_of_week] ?? '', 'start' => substr($s->starts_at, 0, 5), 'end' => substr($s->ends_at, 0, 5),
+            'room' => $s->room, 'subject' => $c->subject?->name, 'group' => $c->group?->label, 'color' => $c->color,
+        ]))->sortBy(fn ($s) => $s['day'] . $s['start'])->values();
+
+        return Inertia::render('Admin/Docentes/Show', [
+            'teacher' => [
+                ...$teacher->only(['id', 'employee_number', 'name', 'paternal_surname', 'maternal_surname', 'email', 'phone', 'curp', 'rfc',
+                    'specialty', 'status', 'gender', 'degree', 'career', 'alma_mater', 'professional_license']),
+                'full_name' => $teacher->full_name,
+                'display_name' => $teacher->display_name,
+                'title' => $teacher->title,
+                'photo_url' => $teacher->photoUrl(),
+                'degree_label' => Teacher::DEGREES[$teacher->degree][0] ?? null,
+                'gender_label' => ['F' => 'Mujer', 'M' => 'Hombre', 'X' => 'Prefiere no decir'][$teacher->gender] ?? null,
+                'hired_on' => $teacher->hired_on?->toDateString(),
+                'seniority' => $teacher->hired_on ? $teacher->hired_on->diffForHumans(null, \Carbon\CarbonInterface::DIFF_ABSOLUTE) : null,
+                'campus' => $teacher->campus?->name,
+                'has_account' => (bool) $teacher->user_id,
+                'user_id' => $teacher->user_id,
+                'account_email' => $teacher->user?->email,
+                'last_login' => $teacher->user?->last_login_at?->diffForHumans(),
+            ],
             'classes' => $classes->map(fn ($c) => [
-                'id' => $c->id, 'subject' => $c->subject?->name, 'group' => $c->group?->label,
-                'hours' => $c->schedules->count(),
+                'id' => $c->id, 'subject' => $c->subject?->name, 'group' => $c->group?->label, 'level' => $c->group?->grade?->level,
+                'color' => $c->color, 'hours' => round($c->schedules->sum($minutes) / 60, 1),
+                'students' => $c->group ? $c->group->students()->count() : 0,
             ]),
+            'schedule' => $schedule,
+            'stats' => [
+                'subjects' => $classes->pluck('subject.name')->filter()->unique()->count(),
+                'groups' => $classes->pluck('group_id')->unique()->count(),
+                'hours' => round($classes->sum(fn ($c) => $c->schedules->sum($minutes)) / 60, 1),
+                'students' => $classes->pluck('group_id')->unique()->sum(fn ($g) => \App\Models\Group::find($g)?->students()->count() ?? 0),
+            ],
+            'can' => ['edit' => $request->user()->hasPermission('docentes.editar') || $request->user()->isSuperAdmin() || $request->user()->hasRole(Role::ADMIN)],
         ]);
     }
 
@@ -81,6 +117,7 @@ class TeacherController extends Controller
         $password = null;
         DB::transaction(function () use ($data, $request, &$password) {
             $teacher = Teacher::create($data);
+            $this->savePhoto($request, $teacher);
             if ($request->boolean('create_account') && $teacher->email) {
                 $password = $this->createAccount($teacher);
             }
@@ -93,6 +130,7 @@ class TeacherController extends Controller
     {
         $data = $this->validated($request, $teacher);
         $teacher->update($data);
+        $this->savePhoto($request, $teacher);
         if ($teacher->user) {
             $teacher->user->update(['name' => $teacher->name, 'paternal_surname' => $teacher->paternal_surname,
                 'maternal_surname' => $teacher->maternal_surname, 'is_active' => $teacher->status === 'activo']);
@@ -116,6 +154,19 @@ class TeacherController extends Controller
         $teacher->delete();
 
         return back()->with('success', 'Docente eliminado.');
+    }
+
+    /** Guarda (o quita) la fotografía del docente. */
+    private function savePhoto(Request $request, Teacher $teacher): void
+    {
+        if ($request->boolean('remove_photo') && ! $request->hasFile('photo')) {
+            if ($teacher->photo_path) \Illuminate\Support\Facades\Storage::disk('local')->delete($teacher->photo_path);
+            $teacher->update(['photo_path' => null]);
+            return;
+        }
+        if (! $request->hasFile('photo')) return;
+        if ($teacher->photo_path) \Illuminate\Support\Facades\Storage::disk('local')->delete($teacher->photo_path);
+        $teacher->update(['photo_path' => $request->file('photo')->store("instituciones/{$teacher->institution_id}/fotos-docentes", 'local')]);
     }
 
     private function createAccount(Teacher $teacher): string
@@ -152,7 +203,10 @@ class TeacherController extends Controller
             'professional_license' => 'nullable|string|max:20',
             'hired_on' => 'nullable|date',
             'status' => 'required|in:activo,inactivo,licencia',
-        ]);
+            'photo' => 'nullable|image|max:3072',
+            'remove_photo' => 'nullable|boolean',
+        ], ['photo.image' => 'La foto debe ser una imagen (JPG o PNG).', 'photo.max' => 'La foto puede pesar máximo 3 MB.']);
+        unset($data['photo'], $data['remove_photo']);
         foreach (['curp', 'rfc'] as $k) {
             if (! empty($data[$k])) {
                 $data[$k] = strtoupper($data[$k]);

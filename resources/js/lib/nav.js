@@ -53,20 +53,16 @@ const SECTIONS = [
         items: [
             { key: 'docente.inicio', icon: CheckSquareOutlined, color: '#2e9b43', label: 'Mi día', route: 'docente.inicio', perms: ['docencia.usar'] },
             { key: 'docente.clases', icon: ReadOutlined, color: '#1d7fc9', label: 'Mis clases', route: 'docente.clases', perms: ['docencia.usar'], also: ['docente.clase'] },
-            // Secciones de la clase de trabajo (solo aparecen cuando el docente eligió una clase)
-            { key: 'docente.clase.asistencia', icon: CheckSquareOutlined, color: '#2e9b43', label: 'Pase de lista', route: 'docente.clase.asistencia', perms: ['docencia.usar'], needsClass: true, group: 'Mi clase' },
-            { key: 'docente.clase.classroom', icon: BookOutlined, color: '#f39200', label: 'Classroom', route: 'docente.clase.classroom', perms: ['docencia.usar'], needsClass: true, group: 'Mi clase' },
-            { key: 'docente.clase.evaluacion', icon: FileDoneOutlined, color: '#7c4ddb', label: 'Evaluación', route: 'docente.clase.evaluacion', perms: ['docencia.usar'], needsClass: true, group: 'Mi clase' },
-            { key: 'docente.clase.incidencias', icon: WarningOutlined, color: '#e3262b', label: 'Incidencias', route: 'docente.clase.incidencias', perms: ['docencia.usar'], needsClass: true, group: 'Mi clase' },
-            { key: 'docente.clase.alumnos', icon: TeamOutlined, color: '#14a39a', label: 'Alumnos', route: 'docente.clase.alumnos', perms: ['docencia.usar'], needsClass: true, group: 'Mi clase' },
+            // "Mi clase" del menú lista las clases que imparte el docente (se arma en AppLayout)
             { key: 'docente.tutorias', icon: IdcardOutlined, color: '#7c4ddb', label: 'Tutorías', route: 'docente.tutorias', perms: ['docencia.usar'] },
+            { key: 'banco.index', icon: DatabaseOutlined, color: '#0f5a99', label: 'Banco de recursos', route: 'banco.index', perms: ['docencia.usar'] },
         ],
     },
     {
         label: 'Mi escuela',
         items: [
             { key: 'portal.inicio', icon: HomeOutlined, color: '#1d7fc9', label: 'Inicio', route: 'portal.inicio', perms: P },
-            { group: 'Escolar', key: 'portal.calificaciones', icon: FileDoneOutlined, color: '#2e9b43', label: 'Calificaciones', route: 'portal.calificaciones', perms: P },
+            { group: 'Escolar', key: 'portal.calificaciones', icon: FileDoneOutlined, color: '#2e9b43', label: 'Calificaciones', route: 'portal.calificaciones', perms: P, also: ['portal.calificacion'] },
             { group: 'Escolar', key: 'portal.clases', icon: ReadOutlined, color: '#1d7fc9', label: 'Mis clases', route: 'portal.clases', perms: P },
             { group: 'Escolar', key: 'portal.tareas', icon: BookOutlined, color: '#f39200', label: 'Tareas', route: 'portal.tareas', perms: P },
             { group: 'Escolar', key: 'portal.horario', icon: ScheduleOutlined, color: '#14a39a', label: 'Horario', route: 'portal.horario', perms: P },
@@ -74,6 +70,17 @@ const SECTIONS = [
             { group: 'Escolar', key: 'portal.incidencias', icon: WarningOutlined, color: '#e3262b', label: 'Incidencias', route: 'portal.incidencias', perms: P },
             { group: 'Trámites', key: 'portal.documentos', icon: FolderOpenOutlined, color: '#6b4c8c', label: 'Documentos', route: 'portal.documentos', perms: P },
             { group: 'Trámites', key: 'portal.pagos', icon: WalletOutlined, color: '#e0457b', label: 'Pagos', route: 'portal.pagos', perms: P },
+        ],
+    },
+    {
+        // Administración general SIGUE (superadministrador): se ve aun sin institución activa
+        label: 'SIGUE',
+        global: true,
+        items: [
+            { key: 'superadmin.instituciones', icon: BankOutlined, color: '#0b3f6e', label: 'Instituciones', route: 'superadmin.instituciones.index', perms: ['instituciones.gestionar'] },
+            { key: 'superadmin.usuarios', icon: UsergroupAddOutlined, color: '#1d7fc9', label: 'Usuarios', route: 'superadmin.usuarios.index', perms: ['instituciones.gestionar'] },
+            { key: 'superadmin.pagos', icon: DollarOutlined, color: '#2e9b43', label: 'Pagos de instituciones', route: 'superadmin.pagos.index', perms: ['instituciones.gestionar'] },
+            { key: 'superadmin.banco', icon: DatabaseOutlined, color: '#0f5a99', label: 'Banco de recursos', route: 'banco.index', perms: ['banco.depurar'] },
         ],
     },
     {

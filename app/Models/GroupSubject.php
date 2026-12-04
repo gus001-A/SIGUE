@@ -13,6 +13,27 @@ class GroupSubject extends Model
     use BelongsToInstitution, ScopedToCampus, SoftDeletes;
 
     protected $guarded = ['id'];
+    protected $casts = ['settings' => 'array'];
+
+    /** ¿El docente da puntos extra en esta clase? (por omisión, sí) */
+    /**
+     * ¿La clase da puntos extra? Se activa para toda la clase y, además, se puede apagar por periodo
+     * (settings.extra_points_off guarda los periodos sin puntos extra).
+     */
+    public function givesExtraPoints(?int $periodId = null): bool
+    {
+        if (! ($this->settings['extra_points'] ?? true)) {
+            return false;
+        }
+
+        return $periodId === null || ! in_array($periodId, $this->extraPointsOff(), true);
+    }
+
+    /** @return int[] periodos en los que no se dan puntos extra */
+    public function extraPointsOff(): array
+    {
+        return array_values(array_map('intval', $this->settings['extra_points_off'] ?? []));
+    }
     protected static string $campusThrough = 'group';
 
     public function group() { return $this->belongsTo(Group::class); }

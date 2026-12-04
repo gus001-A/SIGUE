@@ -79,6 +79,7 @@ class User extends Authenticatable
             $this->hasPermission('dashboard.ver') => 'dashboard',
             $this->hasPermission('docencia.usar') => 'docente.inicio',
             $this->hasPermission('portal.alumno'), $this->hasPermission('portal.tutor') => 'portal.inicio',
+            $this->hasPermission('banco.depurar') => 'banco.index',
             default => 'perfil',
         };
     }

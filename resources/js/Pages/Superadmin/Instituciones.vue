@@ -5,6 +5,8 @@ import {
     BankOutlined, PlusOutlined, LoginOutlined, TeamOutlined, CheckCircleOutlined, UserOutlined, CrownOutlined, EnvironmentOutlined,
     CalendarOutlined, EditOutlined, MailOutlined, PhoneOutlined, HomeOutlined, NumberOutlined, KeyOutlined, ArrowRightOutlined,
     SafetyCertificateOutlined, DeleteOutlined, SearchOutlined, AppstoreOutlined, ClockCircleOutlined, WarningOutlined, ReadOutlined,
+    RocketOutlined, CheckOutlined, PauseCircleOutlined, ExperimentOutlined, CheckCircleFilled, SolutionOutlined,
+    IdcardOutlined, WalletOutlined, BarChartOutlined, SettingOutlined,
 } from '@ant-design/icons-vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import PageHead from '@/Components/PageHead.vue';
@@ -87,6 +89,44 @@ function enter(i, campusId = null) {
 }
 
 const STATUSES = [{ value: 'activa', label: 'Activa' }, { value: 'prueba', label: 'Prueba' }, { value: 'suspendida', label: 'Suspendida' }];
+
+// ---------- Pestaña de suscripción ----------
+const PLAN_INFO = {
+    basico: { icon: AppstoreOutlined, desc: 'Lo esencial para una escuela', c: '#1d7fc9' },
+    profesional: { icon: RocketOutlined, desc: 'Escuelas en crecimiento', c: '#7c4ddb' },
+    enterprise: { icon: CrownOutlined, desc: 'Varios planteles y soporte prioritario', c: '#f39200' },
+};
+const STATUS_INFO = {
+    activa: { icon: CheckCircleOutlined, desc: 'Acceso completo', c: '#2e9b43' },
+    prueba: { icon: ExperimentOutlined, desc: 'Periodo de evaluación', c: '#1d7fc9' },
+    suspendida: { icon: PauseCircleOutlined, desc: 'Sin acceso al sistema', c: '#e3262b' },
+};
+const MOD_INFO = {
+    docentes: [SolutionOutlined, '#7c4ddb', 'Plantilla, clases y horarios'], alumnos: [TeamOutlined, '#1d7fc9', 'Expedientes y calificaciones'],
+    tutores: [UserOutlined, '#e0457b', 'Portal y comunicación con familias'], matricula: [IdcardOutlined, '#14a39a', 'Inscripciones y reinscripciones'],
+    administracion: [WalletOutlined, '#2e9b43', 'Colegiaturas, pagos y cobranza'], reportes: [BarChartOutlined, '#f39200', 'Estadísticas y exportaciones'],
+    configuracion: [SettingOutlined, '#0b3f6e', 'Ciclos, grados, usuarios y permisos'],
+};
+const hasMod = (v) => form.modules.includes(v);
+const toggleMod = (v) => (form.modules = hasMod(v) ? form.modules.filter((m) => m !== v) : [...form.modules, v]);
+const allMods = computed(() => form.modules.length === props.modules.length);
+const toggleAll = () => (form.modules = allMods.value ? [] : props.modules.map((m) => m.value));
+
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const asDate = (s) => new Date(s + 'T00:00:00');
+function extend(months) {
+    const base = form.license_expires_at && asDate(form.license_expires_at) > new Date() ? asDate(form.license_expires_at) : new Date();
+    base.setMonth(base.getMonth() + months);
+    form.license_expires_at = iso(base);
+}
+const licInfo = computed(() => {
+    if (!form.license_expires_at) return { c: '#64748b', t: 'Sin fecha de vencimiento: la licencia no caduca.' };
+    const days = Math.round((asDate(form.license_expires_at) - new Date(new Date().toDateString())) / 86400000);
+    const f = asDate(form.license_expires_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
+    if (days < 0) return { c: '#e3262b', t: `Venció el ${f} (hace ${-days} días).` };
+    if (days <= 30) return { c: '#f39200', t: `Vence el ${f} · quedan ${days} días.` };
+    return { c: '#2e9b43', t: `Vigente hasta el ${f} · ${days} días.` };
+});
 </script>
 
 <template>
@@ -214,29 +254,119 @@ const STATUSES = [{ value: 'activa', label: 'Activa' }, { value: 'prueba', label
             color="linear-gradient(135deg, #0b3f6e, #1d7fc9)" width="min(940px, 96vw)" :loading="form.processing" @ok="submit">
             <a-tabs v-model:active-key="tab">
                 <a-tab-pane key="general"><template #tab><span class="sg-tab"><BankOutlined /> Datos generales</span></template>
-                    <a-form layout="vertical" class="sg-grid-2">
-                        <a-form-item label="Nombre" required class="full" v-bind="err('name')"><a-input v-model:value="form.name"><template #prefix><BankOutlined style="color: #0b3f6e" /></template></a-input></a-form-item>
-                        <a-form-item label="Nombre corto" v-bind="err('short_name')"><a-input v-model:value="form.short_name" /></a-form-item>
-                        <a-form-item label="CCT" v-bind="err('cct')"><a-input v-model:value="form.cct"><template #prefix><NumberOutlined style="color: #7c4ddb" /></template></a-input></a-form-item>
-                        <a-form-item label="Correo" v-bind="err('email')"><a-input v-model:value="form.email"><template #prefix><MailOutlined style="color: #e0457b" /></template></a-input></a-form-item>
-                        <a-form-item label="Teléfono" v-bind="err('phone')"><a-input v-digits="10" v-model:value="form.phone" placeholder="10 dígitos"><template #prefix><PhoneOutlined style="color: #2e9b43" /></template></a-input></a-form-item>
-                        <AddressFields :form="form" :errors="form.errors" class="full" />
+                    <a-form layout="vertical" class="lic gen">
+                        <!-- Vista previa -->
+                        <div class="gen__card" :style="{ '--p': PLAN_COLOR[form.plan] ?? '#1d7fc9' }">
+                            <span class="gen__logo">{{ initials(form.short_name || form.name) }}</span>
+                            <span class="gen__txt">
+                                <b>{{ form.name || 'Nombre de la institución' }}</b>
+                                <small>
+                                    <span><NumberOutlined /> {{ form.cct || 'Sin CCT' }}</span>
+                                    <span v-if="form.municipality || form.state"><EnvironmentOutlined /> {{ [form.municipality, form.state].filter(Boolean).join(', ') }}</span>
+                                    <span class="gen__plan"><CrownOutlined /> {{ planLabel[form.plan] ?? form.plan }}</span>
+                                </small>
+                            </span>
+                        </div>
+
+                        <section class="lic__sec">
+                            <h4><IdcardOutlined /> Identificación</h4>
+                            <div class="gen__grid">
+                                <a-form-item label="Nombre oficial" required class="full" v-bind="err('name')">
+                                    <a-input v-model:value="form.name" size="large" placeholder="INSTITUTO EDUCATIVO…"><template #prefix><BankOutlined style="color: #0b3f6e" /></template></a-input>
+                                </a-form-item>
+                                <a-form-item label="Nombre corto" v-bind="err('short_name')">
+                                    <a-input v-model:value="form.short_name" placeholder="Ej. IEM"><template #prefix><SolutionOutlined style="color: #14a39a" /></template></a-input>
+                                    <small class="gen__hint">Se muestra en el menú y en los reportes.</small>
+                                </a-form-item>
+                                <a-form-item label="CCT (clave de centro de trabajo)" v-bind="err('cct')">
+                                    <a-input v-upper v-model:value="form.cct" :maxlength="30" style="text-transform: uppercase" placeholder="Ej. 17PES0012X"><template #prefix><NumberOutlined style="color: #7c4ddb" /></template></a-input>
+                                </a-form-item>
+                            </div>
+                        </section>
+
+                        <section class="lic__sec">
+                            <h4><PhoneOutlined /> Contacto</h4>
+                            <div class="gen__grid">
+                                <a-form-item label="Correo institucional" v-bind="err('email')"><a-input v-model:value="form.email" placeholder="contacto@escuela.edu.mx"><template #prefix><MailOutlined style="color: #e0457b" /></template></a-input></a-form-item>
+                                <a-form-item label="Teléfono" v-bind="err('phone')"><a-input v-digits="10" v-model:value="form.phone" placeholder="10 dígitos"><template #prefix><PhoneOutlined style="color: #2e9b43" /></template></a-input></a-form-item>
+                            </div>
+                        </section>
+
+                        <AddressFields :form="form" :errors="form.errors" />
                     </a-form>
                 </a-tab-pane>
                 <a-tab-pane key="licencia"><template #tab><span class="sg-tab"><CrownOutlined /> Suscripción y licencia</span></template>
-                    <a-form layout="vertical" class="sg-grid-2">
-                        <a-form-item label="Plan" v-bind="err('plan')"><a-select v-model:value="form.plan" :options="plans" /></a-form-item>
-                        <a-form-item label="Vigencia de licencia" v-bind="err('license_expires_at')"><a-date-picker v-model:value="form.license_expires_at" value-format="YYYY-MM-DD" format="DD/MM/YYYY" /></a-form-item>
-                        <a-form-item label="Estado" v-bind="err('status')"><a-select v-model:value="form.status" :options="STATUSES" /></a-form-item>
-                        <a-form-item label="Límites (alumnos activos · planteles)" :validate-status="form.errors.max_students || form.errors.max_campuses ? 'error' : undefined"
-                            :help="form.errors.max_students || form.errors.max_campuses">
-                            <div class="lims">
-                                <a-input-number v-model:value="form.max_students" :min="1" placeholder="Alumnos" addon-before="Alumnos" />
-                                <a-input-number v-model:value="form.max_campuses" :min="1" placeholder="Planteles" addon-before="Planteles" />
+                    <div class="lic">
+                        <!-- Plan -->
+                        <section class="lic__sec">
+                            <h4><CrownOutlined /> Plan contratado</h4>
+                            <div class="opts three">
+                                <button v-for="p in plans" :key="p.value" type="button" class="opt" :class="{ on: form.plan === p.value }"
+                                    :style="{ '--k': PLAN_INFO[p.value]?.c ?? '#1d7fc9' }" @click="form.plan = p.value">
+                                    <span class="opt__ic"><component :is="PLAN_INFO[p.value]?.icon ?? AppstoreOutlined" /></span>
+                                    <span class="opt__txt"><b>{{ p.label }}</b><small>{{ PLAN_INFO[p.value]?.desc }}</small></span>
+                                    <CheckCircleFilled class="opt__ok" />
+                                </button>
                             </div>
-                        </a-form-item>
-                        <a-form-item label="Módulos contratados" class="full"><a-checkbox-group v-model:value="form.modules" :options="modules" class="mods" /></a-form-item>
-                    </a-form>
+                            <p v-if="form.errors.plan" class="lic__err">{{ form.errors.plan }}</p>
+                        </section>
+
+                        <div class="lic__row">
+                            <!-- Estado -->
+                            <section class="lic__sec">
+                                <h4><SafetyCertificateOutlined /> Estado de la cuenta</h4>
+                                <div class="opts">
+                                    <button v-for="s in STATUSES" :key="s.value" type="button" class="opt slim" :class="{ on: form.status === s.value }"
+                                        :style="{ '--k': STATUS_INFO[s.value].c }" @click="form.status = s.value">
+                                        <span class="opt__ic"><component :is="STATUS_INFO[s.value].icon" /></span>
+                                        <span class="opt__txt"><b>{{ s.label }}</b><small>{{ STATUS_INFO[s.value].desc }}</small></span>
+                                        <CheckCircleFilled class="opt__ok" />
+                                    </button>
+                                </div>
+                            </section>
+
+                            <!-- Vigencia y límites -->
+                            <section class="lic__sec">
+                                <h4><CalendarOutlined /> Vigencia de la licencia</h4>
+                                <a-date-picker v-model:value="form.license_expires_at" value-format="YYYY-MM-DD" format="DD/MM/YYYY" placeholder="Sin vencimiento" style="width: 100%" />
+                                <div class="quick">
+                                    <button type="button" @click="extend(1)">+1 mes</button>
+                                    <button type="button" @click="extend(6)">+6 meses</button>
+                                    <button type="button" @click="extend(12)">+1 año</button>
+                                    <button type="button" class="none" @click="form.license_expires_at = null">Sin vencimiento</button>
+                                </div>
+                                <p class="lic__info" :style="{ '--k': licInfo.c }"><ClockCircleOutlined /> {{ licInfo.t }}</p>
+                                <p v-if="form.errors.license_expires_at" class="lic__err">{{ form.errors.license_expires_at }}</p>
+
+                                <h4 class="mt"><TeamOutlined /> Límites</h4>
+                                <div class="lims">
+                                    <label class="lim" style="--k: #1d7fc9">
+                                        <span class="lim__ic"><TeamOutlined /></span>
+                                        <span class="lim__txt"><small>Alumnos activos</small><a-input-number v-model:value="form.max_students" :min="1" :bordered="false" placeholder="Ilimitado" /></span>
+                                    </label>
+                                    <label class="lim" style="--k: #f39200">
+                                        <span class="lim__ic"><EnvironmentOutlined /></span>
+                                        <span class="lim__txt"><small>Planteles</small><a-input-number v-model:value="form.max_campuses" :min="1" :bordered="false" placeholder="Ilimitado" /></span>
+                                    </label>
+                                </div>
+                                <p v-if="form.errors.max_students || form.errors.max_campuses" class="lic__err">{{ form.errors.max_students || form.errors.max_campuses }}</p>
+                            </section>
+                        </div>
+
+                        <!-- Módulos -->
+                        <section class="lic__sec">
+                            <h4><AppstoreOutlined /> Módulos contratados <em>{{ form.modules.length }} de {{ modules.length }}</em>
+                                <button type="button" class="lic__all" @click="toggleAll">{{ allMods ? 'Quitar todos' : 'Seleccionar todos' }}</button></h4>
+                            <div class="mods">
+                                <button v-for="m in modules" :key="m.value" type="button" class="mod" :class="{ on: hasMod(m.value) }"
+                                    :style="{ '--k': MOD_INFO[m.value]?.[1] ?? '#1d7fc9' }" @click="toggleMod(m.value)">
+                                    <span class="mod__ic"><component :is="MOD_INFO[m.value]?.[0] ?? AppstoreOutlined" /></span>
+                                    <span class="mod__txt"><b>{{ m.label }}</b><small>{{ MOD_INFO[m.value]?.[2] }}</small></span>
+                                    <span class="mod__chk"><CheckOutlined /></span>
+                                </button>
+                            </div>
+                        </section>
+                    </div>
                 </a-tab-pane>
                 <a-tab-pane v-if="!editing" key="admin"><template #tab><span class="sg-tab"><KeyOutlined /> Administrador inicial</span></template>
                     <a-form layout="vertical" class="sg-grid-2">
@@ -253,8 +383,72 @@ const STATUSES = [{ value: 'activa', label: 'Activa' }, { value: 'prueba', label
 
 <style scoped>
 /* Estilos del modal (Mantenidos de tu código original) */
+/* Suscripción y licencia */
+.lic { display: flex; flex-direction: column; gap: 14px; }
+.lic__row { display: grid; grid-template-columns: 1fr 1.15fr; gap: 14px; }
+.lic__sec { border: 1px solid #e3eaf3; border-radius: 16px; padding: 14px 16px; background: linear-gradient(180deg, #fbfdff, #fff 60%); min-width: 0; }
+.lic__sec h4 { margin: 0 0 10px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #1d7fc9; display: flex; gap: 8px; align-items: center; }
+.lic__sec h4.mt { margin-top: 16px; }
+.lic__sec h4 em { font-style: normal; font-size: 11px; letter-spacing: 0; text-transform: none; color: #fff; background: #1d7fc9; padding: 1px 9px; border-radius: 99px; }
+.lic__all { margin-left: auto; border: 0; background: none; color: #1d7fc9; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.lic__all:hover { text-decoration: underline; }
+.lic__err { margin: 6px 0 0; color: #c81e24; font-size: 12px; }
+.lic__info { margin: 8px 0 0; font-size: 12.5px; font-weight: 600; color: var(--k); display: flex; gap: 6px; align-items: center; }
+.opts { display: flex; flex-direction: column; gap: 8px; }
+.opts.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.opt { position: relative; display: flex; gap: 12px; align-items: center; text-align: left; padding: 12px 14px; border-radius: 14px; border: 1.5px solid #e3eaf3; background: #fff;
+    cursor: pointer; font: inherit; transition: border-color .15s, box-shadow .15s, background .15s; }
+.opt.slim { padding: 9px 12px; }
+.opt:hover { border-color: color-mix(in srgb, var(--k) 45%, #fff); }
+.opt.on { border-color: var(--k); background: color-mix(in srgb, var(--k) 7%, #fff); box-shadow: 0 10px 22px -16px var(--k); }
+.opt__ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; flex: none; font-size: 17px; color: var(--k); background: color-mix(in srgb, var(--k) 12%, #fff); }
+.opt.on .opt__ic { color: #fff; background: linear-gradient(135deg, var(--k), color-mix(in srgb, var(--k) 55%, #0b2f55)); }
+.opt__txt { display: flex; flex-direction: column; min-width: 0; }
+.opt__txt b { color: #0b2f55; font-size: 14px; }
+.opt__txt small { color: #64748b; font-size: 12px; }
+.opt__ok { position: absolute; top: 8px; right: 8px; color: var(--k); font-size: 16px; opacity: 0; transition: opacity .15s; }
+.opt.on .opt__ok { opacity: 1; }
+.quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.quick button { border: 1px solid #d9e2ec; background: #fff; border-radius: 99px; padding: 4px 12px; font: inherit; font-size: 12px; font-weight: 700; color: #1d7fc9; cursor: pointer; }
+.quick button:hover { border-color: #1d7fc9; background: #f0f7ff; }
+.quick button.none { color: #64748b; }
 .lims { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.lims :deep(.ant-input-number-group-wrapper) { width: 100%; }
+.lim { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 14px; border: 1.5px solid #e3eaf3; background: #fff; cursor: text; }
+.lim:focus-within { border-color: var(--k); }
+.lim__ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; color: #fff; background: linear-gradient(135deg, var(--k), color-mix(in srgb, var(--k) 55%, #0b2f55)); }
+.lim__txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.lim__txt small { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+.lim__txt :deep(.ant-input-number), .lim__txt :deep(.ant-input-number-input-wrap), .lim__txt :deep(.ant-input-number-input) { width: 100%; background: transparent !important; box-shadow: none !important; }
+.lim__txt :deep(.ant-input-number-input) { padding: 0; height: 26px; font-size: 17px; font-weight: 800; color: #0b2f55; }
+.mods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mod { display: flex; gap: 10px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 14px; border: 1.5px solid #e3eaf3; background: #fff; cursor: pointer; font: inherit;
+    transition: border-color .15s, background .15s; }
+.mod:hover { border-color: color-mix(in srgb, var(--k) 45%, #fff); }
+.mod.on { border-color: color-mix(in srgb, var(--k) 60%, #fff); background: color-mix(in srgb, var(--k) 6%, #fff); }
+.mod__ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; color: #94a3b8; background: #f1f5f9; }
+.mod.on .mod__ic { color: #fff; background: linear-gradient(135deg, var(--k), color-mix(in srgb, var(--k) 55%, #0b2f55)); }
+.mod__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mod__txt b { font-size: 13px; color: #0b2f55; }
+.mod:not(.on) .mod__txt b { color: #64748b; }
+.mod__txt small { font-size: 11.5px; color: #94a3b8; line-height: 1.3; }
+.mod__chk { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid #cbd5e1; display: grid; place-items: center; flex: none; color: transparent; font-size: 11px; }
+.mod.on .mod__chk { background: var(--k); border-color: var(--k); color: #fff; }
+@media (max-width: 760px) { .lic__row, .opts.three, .mods { grid-template-columns: 1fr; } }
+/* Datos generales */
+.gen .lic__sec { padding-bottom: 2px; }
+.gen__grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+.gen__grid .full { grid-column: 1 / -1; }
+.gen__hint { display: block; margin-top: 4px; font-size: 11.5px; color: #64748b; }
+.gen__card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; color: #fff; position: relative; overflow: hidden;
+    background: linear-gradient(120deg, #0b3f6e, color-mix(in srgb, var(--p) 80%, #0b3f6e)); box-shadow: 0 14px 28px -20px var(--p); }
+.gen__card::after { content: ''; position: absolute; right: -40px; top: -60px; width: 180px; height: 180px; border-radius: 50%; background: rgba(255, 255, 255, .08); }
+.gen__logo { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; flex: none; font-weight: 900; font-size: 19px; background: rgba(255, 255, 255, .16); border: 1.5px solid rgba(255, 255, 255, .35); }
+.gen__txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gen__txt b { font-size: 16.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gen__txt small { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; opacity: .9; }
+.gen__txt small span { display: inline-flex; gap: 5px; align-items: center; }
+.gen__plan { background: rgba(255, 255, 255, .18); padding: 0 9px; border-radius: 99px; font-weight: 700; }
+@media (max-width: 760px) { .gen__grid { grid-template-columns: 1fr; } }
 .campuses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .campus {
     display: flex; align-items: center; gap: 12px; text-align: left; padding: 14px; border-radius: 14px; border: 2px solid var(--sg-line);
@@ -266,8 +460,7 @@ const STATUSES = [{ value: 'activa', label: 'Activa' }, { value: 'prueba', label
 .campus__txt b { color: #0b2f55; }
 .campus__txt small { color: #64748b; font-size: 12px; }
 .campus__go { color: #2e9b43; font-size: 18px; }
-.mods { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-@media (max-width: 760px) { .campuses, .mods { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .campuses { grid-template-columns: 1fr; } }
 
 /* ---------- Tabla expandible ---------- */
 .inst-av { width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #0b3f6e, var(--p)); font-size: 13px; }

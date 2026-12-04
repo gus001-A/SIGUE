@@ -23,7 +23,7 @@ const back = () => (window.history.length > 1 ? window.history.back() : (window.
         <span class="err__blob err__blob--b" />
 
         <main class="err__card">
-            <img src="/images/logo-sigue-sm.png" alt="SIGUE" class="err__logo" />
+            <img :src="urlApp('/images/logo-sigue-sm.png')" alt="SIGUE" class="err__logo" />
 
             <div class="err__badge">
                 <span class="err__ring"><component :is="info.icon" /></span>
@@ -45,7 +45,7 @@ const back = () => (window.history.length > 1 ? window.history.back() : (window.
 
 <style scoped>
 .err { position: relative; min-height: 100vh; display: grid; place-items: center; padding: 24px; overflow: hidden;
-    background: linear-gradient(160deg, #f3f7fa 0%, #eaf2fb 100%); font-family: 'Inter', system-ui, sans-serif; }
+    background: linear-gradient(160deg, #f3f7fa 0%, #eaf2fb 100%); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
 .err__blob { position: absolute; border-radius: 50%; filter: blur(60px); opacity: .35; pointer-events: none; }
 .err__blob--a { width: 420px; height: 420px; background: var(--c); top: -140px; left: -120px; }
 .err__blob--b { width: 360px; height: 360px; background: var(--c2); bottom: -140px; right: -100px; }

@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import { 
     PaperClipOutlined, UploadOutlined, MessageOutlined, FileTextOutlined, ProjectOutlined, 
-    ExperimentOutlined, ClockCircleOutlined, CheckCircleOutlined, TrophyOutlined, 
+    ExperimentOutlined, FormOutlined, ClockCircleOutlined, CheckCircleOutlined, TrophyOutlined, 
     WarningOutlined, CalendarOutlined, FilterOutlined, CheckCircleFilled, CloseCircleFilled,
     ClockCircleFilled
 } from '@ant-design/icons-vue';
@@ -57,7 +57,8 @@ const submit = () => form.post(route('portal.entregar', current.value.id), { for
 const TYPE_COLORS = {
     tarea: { main: '#1d7fc9', bg: '#eff6ff' },
     proyecto: { main: '#7c4ddb', bg: '#f3effa' },
-    actividad: { main: '#14a39a', bg: '#e0f2f1' }
+    actividad: { main: '#14a39a', bg: '#e0f2f1' },
+    examen: { main: '#6d44cf', bg: '#f1ebfd' },
 };
 
 const getStatusStyle = (a) => {
@@ -103,6 +104,7 @@ const getStatusStyle = (a) => {
                     <div class="tc-icon">
                         <FileTextOutlined v-if="a.type === 'tarea'" />
                         <ProjectOutlined v-else-if="a.type === 'proyecto'" />
+                        <FormOutlined v-else-if="a.type === 'examen'" />
                         <ExperimentOutlined v-else />
                     </div>
 

@@ -9,6 +9,7 @@ import { computed } from 'vue';
 import { CloudUploadOutlined, DeleteOutlined, EyeOutlined, FilePdfOutlined, FileImageOutlined, FileOutlined, FileWordOutlined, FileExcelOutlined, PaperClipOutlined } from '@ant-design/icons-vue';
 import { openFile } from '@/lib/viewer';
 import { message } from '@/lib/notify';
+import FilePreview from '@/Components/FilePreview.vue';
 
 const props = defineProps({
     modelValue: { type: Array, default: () => [] },
@@ -53,18 +54,17 @@ const viewCurrent = (f) => openFile({ url: f.url, name: f.name, title: f.name, s
 
 <template>
     <div class="mfi">
+        <!-- Vista previa de cada archivo (imagen, PDF o video); clic para verlo completo -->
         <div v-if="kept.length || modelValue.length" class="mfi__list">
-            <div v-for="f in kept" :key="'c' + f.index" class="mfi__item">
-                <span class="mfi__ic" :class="kindOf(f.name)"><component :is="ICON[kindOf(f.name)] ?? FileOutlined" /></span>
-                <span class="mfi__txt"><b :title="f.name">{{ f.name }}</b><small>Guardado<template v-if="f.size"> · {{ sizeLabel(f.size) }}</template></small></span>
-                <a-tooltip title="Ver"><button type="button" class="mfi__btn" @click="viewCurrent(f)"><EyeOutlined /></button></a-tooltip>
-                <a-tooltip v-if="!disabled" title="Quitar"><button type="button" class="mfi__btn red" @click="dropCurrent(f)"><DeleteOutlined /></button></a-tooltip>
+            <div v-for="f in kept" :key="'c' + f.index" class="mfi__tile">
+                <FilePreview :file="f" :height="96" />
+                <small class="mfi__tag">Guardado<template v-if="f.size"> · {{ sizeLabel(f.size) }}</template></small>
+                <a-tooltip v-if="!disabled" title="Quitar"><button type="button" class="mfi__x" @click="dropCurrent(f)"><DeleteOutlined /></button></a-tooltip>
             </div>
-            <div v-for="(f, i) in modelValue" :key="'n' + i" class="mfi__item is-new">
-                <span class="mfi__ic" :class="kindOf(f.name)"><component :is="ICON[kindOf(f.name)] ?? FileOutlined" /></span>
-                <span class="mfi__txt"><b :title="f.name">{{ f.name }}</b><small>Nuevo · {{ sizeLabel(f.size) }}</small></span>
-                <a-tooltip title="Ver"><button type="button" class="mfi__btn" @click="viewNew(f)"><EyeOutlined /></button></a-tooltip>
-                <a-tooltip title="Quitar"><button type="button" class="mfi__btn red" @click="dropNew(i)"><DeleteOutlined /></button></a-tooltip>
+            <div v-for="(f, i) in modelValue" :key="'n' + i + f.name" class="mfi__tile is-new">
+                <FilePreview :local="f" :height="96" subtitle="Archivo seleccionado" />
+                <small class="mfi__tag">Nuevo · {{ sizeLabel(f.size) }}</small>
+                <a-tooltip title="Quitar"><button type="button" class="mfi__x" @click="dropNew(i)"><DeleteOutlined /></button></a-tooltip>
             </div>
         </div>
 
@@ -79,7 +79,12 @@ const viewCurrent = (f) => openFile({ url: f.url, name: f.name, title: f.name, s
 
 <style scoped>
 .mfi { display: flex; flex-direction: column; gap: 8px; }
-.mfi__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.mfi__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.mfi__tile { position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mfi__tile.is-new :deep(.fp) { border-color: #9bd3ab; }
+.mfi__tag { font-size: 11px; color: #94a3b8; padding-left: 2px; }
+.mfi__tile.is-new .mfi__tag { color: #1f7a34; font-weight: 600; }
+.mfi__x { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 8px; border: 0; cursor: pointer; display: grid; place-items: center; color: #d9363e; background: rgba(255, 255, 255, .95); box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
 .mfi__item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid #e1e8f0; border-radius: 10px; background: #fff; min-width: 0; }
 .mfi__item.is-new { border-color: #b9e3c6; background: #f6fcf8; }
 .mfi__ic { width: 30px; height: 30px; border-radius: 8px; flex: none; display: grid; place-items: center; font-size: 15px; color: #5d7085; background: #f1f5f9; }

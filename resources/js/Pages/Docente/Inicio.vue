@@ -31,7 +31,7 @@ const pendingList = computed(() => props.today.filter((t) => !t.taken && t.state
 
 const THEMES = ['#1967d2', '#188038', '#e37400', '#7c4ddb', '#c5221f', '#129eaf', '#d01884', '#5f6368'];
 const theme = (i) => THEMES[i % THEMES.length];
-const TYPE_ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined };
+const TYPE_ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined, examen: FormOutlined };
 
 const metrics = computed(() => [
     { label: 'Clases hoy', value: props.today.length, icon: CalendarOutlined, c: '#1967d2' },
@@ -60,6 +60,27 @@ const metrics = computed(() => [
             </header>
 
             <a-alert v-if="!hasTeacher" type="warning" show-icon class="dd__alert" message="Tu usuario no está vinculado a un registro de docente. Pide a la administración que lo vincule." />
+
+            <!-- Mis clases -->
+            <section class="dsec">
+                <header class="dc__h"><h2>Mis clases</h2><Link :href="route('docente.clases')" class="dc__more">Ver todas <RightOutlined /></Link></header>
+                <div class="cg">
+                    <Link v-for="(c, i) in classes" :key="c.id" :href="route('docente.clase', { class: c.id, tab: 'classroom' })" class="cc" :style="{ '--c': theme(i) }">
+                        <div class="cc__top">
+                            <b>{{ c.subject }}</b>
+                            <small>{{ c.group }}<template v-if="c.level"> · {{ c.level }}</template></small>
+                        </div>
+                        <div class="cc__body">
+                            <span><TeamOutlined /> {{ c.students }} alumnos</span>
+                            <span><ClockCircleOutlined /> {{ c.hours }} h/sem</span>
+                        </div>
+                        <div class="cc__foot">
+                            <span v-if="c.to_grade" class="cc__badge">{{ c.to_grade }} por calificar</span>
+                            <span v-else class="cc__ok"><CheckCircleFilled /> Al día</span>
+                        </div>
+                    </Link>
+                </div>
+            </section>
 
             <div class="dm">
                 <div v-for="m in metrics" :key="m.label" class="dm__i" :style="{ '--c': m.c }">
@@ -103,26 +124,6 @@ const metrics = computed(() => [
                 </section>
             </div>
 
-            <!-- Mis clases -->
-            <section class="dsec">
-                <header class="dc__h"><h2>Mis clases</h2><Link :href="route('docente.clases')" class="dc__more">Ver todas <RightOutlined /></Link></header>
-                <div class="cg">
-                    <Link v-for="(c, i) in classes" :key="c.id" :href="route('docente.clase', { class: c.id, tab: 'classroom' })" class="cc" :style="{ '--c': theme(i) }">
-                        <div class="cc__top">
-                            <b>{{ c.subject }}</b>
-                            <small>{{ c.group }}<template v-if="c.level"> · {{ c.level }}</template></small>
-                        </div>
-                        <div class="cc__body">
-                            <span><TeamOutlined /> {{ c.students }} alumnos</span>
-                            <span><ClockCircleOutlined /> {{ c.hours }} h/sem</span>
-                        </div>
-                        <div class="cc__foot">
-                            <span v-if="c.to_grade" class="cc__badge">{{ c.to_grade }} por calificar</span>
-                            <span v-else class="cc__ok"><CheckCircleFilled /> Al día</span>
-                        </div>
-                    </Link>
-                </div>
-            </section>
 
             <!-- Tutorías -->
             <section v-if="followUps.length" class="dc">

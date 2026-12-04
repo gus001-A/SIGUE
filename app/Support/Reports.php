@@ -23,6 +23,7 @@ class Reports
 {
     public const LIST = [
         'calificaciones' => ['Académicos', 'Calificaciones por grupo', 'Promedio por asignatura y periodo', ['group_id', 'period_id'], 'reportes.ver'],
+        'boleta_general' => ['Académicos', 'Boleta general del grupo', 'Promedio de cada asignatura en el ciclo, promedio general y faltas por alumno', ['group_id'], 'reportes.ver'],
         'kardex' => ['Académicos', 'Kárdex del alumno', 'Historial de calificaciones finales', ['student_id'], 'reportes.ver'],
         'promedios' => ['Académicos', 'Promedios generales', 'Promedio por alumno del ciclo', ['group_id'], 'reportes.ver'],
         'asistencia' => ['Asistencia', 'Asistencias, faltas y retardos', 'Concentrado por alumno en un rango de fechas', ['group_id', 'from', 'to'], 'reportes.ver'],
@@ -44,6 +45,8 @@ class Reports
 
         return match ($key) {
             'calificaciones' => static::calificaciones($group, ! empty($p['period_id']) ? Period::find($p['period_id']) : null),
+
+            'boleta_general' => static::boletaGeneral($group),
 
             'kardex' => static::kardex(Student::findOrFail($p['student_id'] ?? 0)),
 
@@ -138,6 +141,49 @@ class Reports
             'title' => 'Calificaciones · ' . $period->name, 'subtitle' => 'Grupo ' . $group->label,
             'headings' => array_merge(['Matrícula', 'Alumno'], $classes->map(fn ($c) => $c->subject?->name)->all(), ['Promedio']),
             'rows' => $rows->all(),
+        ];
+    }
+
+    /**
+     * Boleta general del grupo: por alumno, el promedio de cada asignatura en los periodos del ciclo
+     * (final publicada o, si aún no, la calculada), el promedio general y las faltas.
+     */
+    private static function boletaGeneral(?Group $group): array
+    {
+        abort_unless($group, 422, 'Selecciona un grupo.');
+        $classes = GroupSubject::with('subject')->where('group_id', $group->id)->get()->sortBy('subject.name')->values();
+        $periods = Period::where('school_year_id', $group->school_year_id)->orderBy('order')->get();
+        $students = $group->students()->get();
+        $ids = $students->pluck('id')->all();
+
+        // avg[class_id][student_id] = promedio de los periodos con calificación
+        $avg = [];
+        foreach ($classes as $c) {
+            $vals = [];
+            foreach ($periods as $p) {
+                foreach ((new \App\Services\GradeCalculator($c, $p))->matrix($ids) as $sid => $m) {
+                    $v = $m['published'] ?? $m['computed'] ?? null;
+                    if ($v !== null) $vals[$sid][] = (float) $v;
+                }
+            }
+            foreach ($vals as $sid => $l) $avg[$c->id][$sid] = round(array_sum($l) / count($l), 1);
+        }
+        $faltas = Attendance::whereIn('group_subject_id', $classes->pluck('id'))->whereIn('student_id', $ids)->where('status', 'falta')
+            ->selectRaw('student_id, COUNT(*) n')->groupBy('student_id')->pluck('n', 'student_id');
+
+        $rows = $students->values()->map(function ($s, $i) use ($classes, $avg, $faltas) {
+            $scores = $classes->map(fn ($c) => $avg[$c->id][$s->id] ?? null);
+            $valid = $scores->filter(fn ($v) => $v !== null);
+            return array_merge([$i + 1, $s->enrollment_number, $s->listName()], $scores->map(fn ($v) => $v ?? '—')->all(),
+                [$valid->count() ? round($valid->avg(), 1) : '—', (int) ($faltas[$s->id] ?? 0)]);
+        });
+
+        return [
+            'title' => 'Boleta general', 'subtitle' => 'Grupo ' . $group->label . ' · ' . $periods->pluck('name')->implode(', '),
+            'headings' => array_merge(['#', 'Matrícula', 'Alumno'], $classes->map(fn ($c) => $c->subject?->name)->all(), ['Promedio general', 'Faltas']),
+            'rows' => $rows->all(),
+            'footer' => 'Promedio de cada asignatura: promedio de sus periodos con calificación (final publicada o calculada). Promedio del grupo: '
+                . ($rows->pluck(count($classes) + 3)->filter(fn ($v) => is_numeric($v))->avg() !== null ? number_format($rows->pluck(count($classes) + 3)->filter(fn ($v) => is_numeric($v))->avg(), 2) : '—'),
         ];
     }
 

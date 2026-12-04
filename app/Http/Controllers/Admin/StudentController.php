@@ -360,18 +360,24 @@ class StudentController extends Controller
             'status' => ['required', Rule::in(array_keys(Student::STATUSES))],
             'photo_publication_consent' => 'boolean',
             'photo' => 'nullable|image|max:3072',
+            'remove_photo' => 'nullable|boolean',
             'group_id' => ['nullable', new Visible(\App\Models\Group::class)],
         ], ['curp.regex' => 'La CURP no tiene un formato válido.']);
 
         if (! empty($data['curp'])) {
             $data['curp'] = strtoupper($data['curp']);
         }
-        unset($data['photo'], $data['group_id']);
+        unset($data['photo'], $data['remove_photo'], $data['group_id']);
         return $data;
     }
 
     private function savePhoto(Request $request, Student $student): void
     {
+        if ($request->boolean('remove_photo') && ! $request->hasFile('photo')) {
+            if ($student->photo_path) Storage::disk('local')->delete($student->photo_path);
+            $student->update(['photo_path' => null]);
+            return;
+        }
         if (! $request->hasFile('photo')) {
             return;
         }

@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import { 
     BookOutlined, TeamOutlined, FileTextOutlined, ScheduleOutlined, ClockCircleOutlined, 
@@ -8,12 +8,22 @@ import {
 import AppLayout from '@/Layouts/AppLayout.vue';
 import PageHead from '@/Components/PageHead.vue';
 import StatCard from '@/Components/StatCard.vue';
+import SemanaHorario from '@/Components/SemanaHorario.vue';
+import HorarioBuilder from '@/Components/HorarioBuilder.vue';
+import { UserOutlined, EditOutlined } from '@ant-design/icons-vue';
 
-const props = defineProps({ classes: Array, schedule: Array, days: Object });
+const props = defineProps({ classes: Array, schedule: Array, days: Object, break: { type: Object, default: null }, scheduleGroups: { type: Array, default: () => [] } });
 const PALETTE = ['#1d7fc9', '#14a39a', '#2e9b43', '#f39200', '#e3262b', '#7c4ddb', '#e0457b', '#0f5a99'];
-const colorOf = (id) => PALETTE[Math.max(0, props.classes.findIndex((c) => c.id === id)) % PALETTE.length];
+const colorOf = (id) => props.classes.find((c) => c.id === id)?.color || PALETTE[Math.max(0, props.classes.findIndex((c) => c.id === id)) % PALETTE.length];
 const usedDays = computed(() => [1, 2, 3, 4, 5, 6, 7].filter((d) => d <= 5 || props.schedule.some((s) => s.day === d)));
-const byDay = (d) => props.schedule.filter((s) => s.day === d);
+const items = computed(() => props.schedule.map((s) => ({
+    day: s.day, starts_at: s.starts_at, ends_at: s.ends_at, title: s.subject, color: colorOf(s.class_id), href: route('docente.clase', s.class_id),
+    lines: [{ icon: TeamOutlined, text: s.group }, { icon: EnvironmentOutlined, text: s.room }],
+})));
+// Primaria: el docente arregla el horario de su grupo
+const editing = ref(null);
+const SG_PALETTE = ['#1d7fc9', '#14a39a', '#2e9b43', '#f39200', '#e3262b', '#7c4ddb', '#e0457b', '#0f5a99', '#b9a20f', '#6b4c8c'];
+const builderColor = (id) => SG_PALETTE[Math.max(0, (editing.value?.classes ?? []).findIndex((c) => c.id === id)) % SG_PALETTE.length];
 const today = new Date().getDay() || 7;
 const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const hours = computed(() => props.schedule.reduce((t, s) => t + (toMin(s.ends_at) - toMin(s.starts_at)) / 60, 0));
@@ -67,41 +77,21 @@ const hours = computed(() => props.schedule.reduce((t, s) => t + (toMin(s.ends_a
         <!-- HORARIO SEMANAL -->
         <a-card :bordered="false" class="schedule-card">
             <template #title><span class="sg-card-title" style="--c: #14a39a"><ScheduleOutlined /> Horario semanal</span></template>
+            <template v-if="scheduleGroups.length" #extra>
+                <a-button v-for="g in scheduleGroups" :key="g.group.id" class="btn-hz" @click="editing = g"><EditOutlined /> Arreglar horario · {{ g.group.label }}</a-button>
+            </template>
             
             <a-empty v-if="!schedule.length" :image="false" description="Sin horario capturado" />
             
-            <div v-else class="week-grid" :style="{ gridTemplateColumns: `repeat(${usedDays.length}, minmax(160px, 1fr))` }">
-                <div v-for="d in usedDays" :key="d" class="day-col">
-                    <div class="day-header" :class="{ 'is-today': d === today }">
-                        {{ days[d] }}
-                        <span v-if="d === today" class="today-dot"></span>
-                    </div>
-                    
-                    <div class="day-slots">
-                        <Link v-for="s in byDay(d)" :key="s.class_id + s.starts_at" :href="route('docente.clase', s.class_id)" class="slot-card" :style="{ '--c': colorOf(s.class_id) }">
-                            <!-- Columna izquierda: Hora -->
-                            <div class="slot-time-col">
-                                <span class="slot-time">{{ s.starts_at }}</span>
-                                <span class="slot-time-end">{{ s.ends_at }}</span>
-                            </div>
-                            
-                            <!-- Columna derecha: Contenido -->
-                            <div class="slot-content-col">
-                                <b class="slot-subject">{{ s.subject }}</b>
-                                <span class="slot-group">{{ s.group }}</span>
-                                <span v-if="s.room" class="slot-room"><EnvironmentOutlined /> {{ s.room }}</span>
-                            </div>
-                        </Link>
-                        
-                        <div v-if="!byDay(d).length" class="slot-empty">Libre</div>
-                    </div>
-                </div>
-            </div>
+            <SemanaHorario v-else :items="items" :days="days" :break="props.break" :min-col="150" />
         </a-card>
+        <HorarioBuilder v-if="editing" :open="!!editing" :group="editing.group" :classes="editing.classes" :color-of="builderColor"
+            save-route="docente.grupos.horario" @update:open="(v) => !v && (editing = null)" />
     </AppLayout>
 </template>
 
 <style scoped>
+.btn-hz { border-radius: 10px; font-weight: 700; color: #0f766e; border-color: #99d5cf; margin-left: 6px; }
 /* ============ HERO ============ */
 .sg-hero {
     background: linear-gradient(135deg, #0b3f6e, #1d7fc9 55%, #14a39a);

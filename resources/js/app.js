@@ -2,6 +2,7 @@ import './bootstrap';
 
 import { createApp, h } from 'vue';
 import { createInertiaApp, router } from '@inertiajs/vue3';
+import { urlApp } from './utils/urlApp';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { ZiggyVue } from 'ziggy-js';
 import dayjs from 'dayjs';
@@ -13,6 +14,7 @@ import { digits, upper } from '@/lib/inputs';
 import 'ant-design-vue/dist/reset.css';
 import '../css/app.css';
 import '../css/sigue-v2.css';
+import '../css/sigue-color.css';
 
 // Calendarios / fechas relativas en español (México).
 dayjs.locale('es-mx');
@@ -70,7 +72,10 @@ createInertiaApp({
         ),
 
     setup({ el, App, props, plugin }) {
-        createApp({ render: () => h(App, props) })
+        const app = createApp({ render: () => h(App, props) });
+        // Rutas fijas ("/images/...") que respetan la carpeta donde está instalado el sistema
+        app.config.globalProperties.urlApp = urlApp;
+        app
             .use(plugin)
             .use(ZiggyVue)
             .directive('digits', digits)
@@ -86,5 +91,5 @@ createInertiaApp({
 
 /* App web instalable: registra el service worker (solo en HTTPS o localhost). */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    window.addEventListener('load', () => navigator.serviceWorker.register(urlApp('/sw.js')).catch(() => {}));
 }

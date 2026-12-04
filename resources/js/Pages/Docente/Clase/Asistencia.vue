@@ -60,6 +60,12 @@ function save() {
 }
 
 const histOpen = ref(false);
+const histSel = ref(null); // pase de lista abierto en el historial (muestra quién faltó)
+const studentName = (id) => props.students.find((s) => s.id === id)?.list_name ?? 'Alumno dado de baja';
+const ST_HIST = { falta: ['Falta', '#d9363e'], retardo: ['Retardo', '#f0a202'], justificada: ['Justificada', '#7c4ddb'] };
+const histKey = (h) => h.date + '|' + h.session;
+const ausentesOf = (h) => [...(h.ausentes ?? [])].sort((a, b) => ['falta', 'retardo', 'justificada'].indexOf(a.status) - ['falta', 'retardo', 'justificada'].indexOf(b.status)
+    || studentName(a.student_id).localeCompare(studentName(b.student_id)));
 const histTotals = computed(() => {
     const t = { presentes: 0, faltas: 0, retardos: 0, justificadas: 0 };
     for (const h of props.attendance.history) for (const k in t) t[k] += h[k];
@@ -166,8 +172,9 @@ const disabledDate = (d) => !d || d.isAfter(dayjs().endOf('day')) || !props.atte
                 <div class="hs__kpi" style="--c: #7c4ddb"><b>{{ histTotals.justificadas }}</b><span>Justificadas</span></div>
             </div>
             <div class="hl">
-                <div v-for="h in attendance.history" :key="h.date + h.session" class="hl__row" :class="{ on: h.date === attendance.date && h.session === attendance.session }"
-                    :style="{ '--p': pctColor(pctOf(h)) }">
+                <template v-for="h in attendance.history" :key="h.date + h.session">
+                <div class="hl__row" :class="{ on: h.date === attendance.date && h.session === attendance.session, open: histSel === histKey(h), click: h.ausentes?.length }"
+                    :style="{ '--p': pctColor(pctOf(h)) }" @click="h.ausentes?.length && (histSel = histSel === histKey(h) ? null : histKey(h))">
                     <div class="hl__date"><b>{{ h.label }}</b><small v-if="h.session > 1">Sesión {{ h.session }}</small></div>
                     <div class="hl__bar">
                         <i style="--c: #1faf5c" :style="{ flex: h.presentes }" /><i style="--c: #f0a202" :style="{ flex: h.retardos }" />
@@ -178,7 +185,19 @@ const disabledDate = (d) => !d || d.isAfter(dayjs().endOf('day')) || !props.atte
                         <span style="--c: #f0a202">{{ h.retardos }}</span><span style="--c: #7c4ddb">{{ h.justificadas }}</span>
                     </div>
                     <b class="hl__pct">{{ pctOf(h) }}%</b>
+                    <span class="hl__who">
+                        <template v-if="h.ausentes?.length">{{ histSel === histKey(h) ? 'Ocultar' : `Ver quién faltó (${h.ausentes.length})` }}</template>
+                        <template v-else>Todos asistieron</template>
+                    </span>
                 </div>
+                <div v-if="histSel === histKey(h)" class="hl__det">
+                    <div v-for="a in ausentesOf(h)" :key="a.student_id" class="hl__al" :style="{ '--c': ST_HIST[a.status]?.[1] ?? '#64748b' }">
+                        <span class="hl__tag">{{ ST_HIST[a.status]?.[0] ?? a.status }}</span>
+                        <b>{{ studentName(a.student_id) }}</b>
+                        <small v-if="a.notes">{{ a.notes }}</small>
+                    </div>
+                </div>
+                </template>
             </div>
             <div class="hl__legend">
                 <span style="--c: #1faf5c">Asistencia</span><span style="--c: #d9363e">Falta</span><span style="--c: #f0a202">Retardo</span><span style="--c: #7c4ddb">Justificada</span>
@@ -275,6 +294,15 @@ const disabledDate = (d) => !d || d.isAfter(dayjs().endOf('day')) || !props.atte
     border-left: 4px solid var(--p); background: #fff; transition: background .15s; }
 .hl__row:hover { background: #f8fafd; }
 .hl__row.on { background: #eef5ff; border-color: #c9dcfb; border-left-color: var(--p); }
+.hl__row.click { cursor: pointer; }
+.hl__row.open { background: #fff7f7; border-color: #f5c2c4; }
+.hl__who { grid-column: 1 / -1; margin-top: -6px; font-size: 11.5px; font-weight: 700; color: #1d7fc9; }
+.hl__row:not(.click) .hl__who { color: #1faf5c; }
+.hl__det { margin: -2px 0 4px 18px; padding: 8px 10px; border-radius: 12px; background: #fbfcfe; border: 1px dashed #e2e8f0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.hl__al { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border-radius: 9px; background: #fff; border: 1px solid #eef2f7; border-left: 3px solid var(--c); }
+.hl__al b { font-size: 12.5px; color: #0a1f44; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl__al small { font-size: 11px; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl__tag { flex: none; font-size: 10.5px; font-weight: 800; color: var(--c); background: color-mix(in srgb, var(--c) 10%, #fff); padding: 1px 7px; border-radius: 99px; }
 .hl__date { display: flex; flex-direction: column; line-height: 1.25; }
 .hl__date b { font-size: 13px; color: #0a1f44; }
 .hl__date small { font-size: 11px; color: #94a3b8; }

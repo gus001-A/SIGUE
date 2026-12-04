@@ -8,11 +8,12 @@
 import { computed, reactive, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import axios from 'axios';
-import { MoreOutlined, TeamOutlined, EyeOutlined, SendOutlined, SortAscendingOutlined } from '@ant-design/icons-vue';
+import { MoreOutlined, TeamOutlined, EyeOutlined, SendOutlined, SortAscendingOutlined, FilePdfOutlined, FileExcelOutlined, SolutionOutlined, DownloadOutlined } from '@ant-design/icons-vue';
 import SubmissionModal from '@/Components/Classroom/SubmissionModal.vue';
 import { message } from '@/lib/notify';
 
-const props = defineProps({ students: Array, gradebook: Object });
+const props = defineProps({ students: Array, gradebook: Object, classId: { type: Number, default: null }, periods: { type: Array, default: () => [] }, periodId: { type: [Number, null], default: null } });
+const reporteAlumno = (s) => route('docente.reportes.alumno', [props.classId, s.id]);
 
 // Copia editable de las celdas
 const cells = reactive(JSON.parse(JSON.stringify(props.gradebook.cells ?? {})));
@@ -104,6 +105,9 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
                             <div class="gb__who">
                                 <span class="gb__av"><img v-if="s.photo_url" :src="s.photo_url" alt="" /><template v-else>{{ initials(s.list_name) }}</template></span>
                                 <span class="gb__sn" :title="s.list_name">{{ s.list_name }}</span>
+                                <a-tooltip v-if="classId" title="Reporte individual (PDF): calificaciones, tareas, asistencias e incidencias">
+                                    <a :href="reporteAlumno(s)" class="gb__rep" @click.stop><SolutionOutlined /></a>
+                                </a-tooltip>
                             </div>
                         </td>
                         <td class="gb__overall" :class="{ muted: overall(s) == null }">{{ overall(s) != null ? fmt(overall(s)) : 'Sin calificación' }}</td>
@@ -173,4 +177,14 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
 .gb__hint { position: absolute; left: 12px; bottom: 4px; font-size: 10.5px; color: #9aa0a6; }
 .gb__hint.red { display: none; }
 .gb__cellavg { color: #5f6368; }
+.gb__exp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 12px; border-radius: 14px; background: #fff; border: 1px solid #e1e8f0; }
+.gb__exp-t { font-weight: 800; color: #0a1f44; display: inline-flex; gap: 6px; align-items: center; margin-right: 4px; }
+.gb__exp-p { min-width: 150px; }
+.gb__exp-b { display: inline-flex; gap: 6px; align-items: center; height: 34px; padding: 0 14px; border-radius: 10px; font-weight: 800; font-size: 13px; color: #fff !important; transition: transform .15s; }
+.gb__exp-b:hover { transform: translateY(-1px); }
+.gb__exp-b.xls { background: linear-gradient(135deg, #2e9b43, #1f7a34); }
+.gb__exp-b.pdf { background: linear-gradient(135deg, #ef5257, #c81e24); }
+.gb__exp small { margin-left: auto; font-size: 12px; color: #64748b; }
+.gb__rep { margin-left: auto; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none; color: #1d7fc9; background: #eaf4fc; }
+.gb__rep:hover { background: #1d7fc9; color: #fff; }
 </style>

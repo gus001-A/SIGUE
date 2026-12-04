@@ -47,10 +47,12 @@ class GroupController extends Controller
     {
         $group = Group::create($this->validated($request));
 
-        if ($request->boolean('with_subjects')) {
+        // En primaria siempre se asignan las asignaturas del grado (un solo docente las imparte)
+        if ($request->boolean('with_subjects') || static::isPrimaria($group)) {
             Subject::where('grade_id', $group->grade_id)->where('is_active', true)
                 ->get()->each(fn ($s) => GroupSubject::firstOrCreate(['group_id' => $group->id, 'subject_id' => $s->id]));
         }
+        $this->assignPrimaryTeachers($request, $group);
 
         // Redirigimos al index en lugar del show para que la tabla se actualice
         return redirect()->route('grupos.index', ['school_year_id' => $group->school_year_id])
@@ -60,6 +62,7 @@ class GroupController extends Controller
     public function update(Request $request, Group $group)
     {
         $group->update($this->validated($request));
+        $this->assignPrimaryTeachers($request, $group);
 
         return back()->with('success', 'Grupo actualizado correctamente.');
     }
@@ -106,6 +109,47 @@ class GroupController extends Controller
                 'candidates' => $canEnroll ? $this->candidates($group) : [],
             ],
         ]);
+    }
+
+    /**
+     * El horario lo arma el administrador en todos los niveles; en PRIMARIA también puede
+     * hacerlo el docente del grupo (el que imparte todas las asignaturas).
+     */
+    public static function teacherCanEditSchedule(\App\Models\User $user, Group $group): bool
+    {
+        $teacher = $user->teacher;
+        if (! $teacher || ! $user->hasPermission('docencia.usar')) {
+            return false;
+        }
+        $level = mb_strtolower((string) $group->grade()->value('level'));
+        if (! str_contains($level, 'primaria')) {
+            return false;
+        }
+        // Solo el docente del grupo (no los de inglés o educación física)
+        return $group->tutor_teacher_id === $teacher->id;
+    }
+
+    /** Lo que necesita el armador de horario (HorarioBuilder) para un grupo. */
+    public function builderData(Group $group): array
+    {
+        $group->loadMissing(['grade', 'campus:id,name', 'schoolYear:id,name', 'tutor',
+            'classes.subject:id,name,code,hours_per_week', 'classes.teacher:id,name,paternal_surname,maternal_surname,gender,degree,user_id,email', 'classes.schedules']);
+        return [
+            'group' => [...$this->groupHeader($group), 'students_count' => $group->students()->count()],
+            'classes' => $group->classes->sortBy('subject.name')->values()->map(fn ($c) => [
+                'id' => $c->id, 'subject' => $c->subject?->name, 'teacher' => $c->teacher?->display_name, 'hours_per_week' => $c->subject?->hours_per_week,
+                'schedules' => $c->schedules->map(fn ($s) => [
+                    'day_of_week' => $s->day_of_week, 'starts_at' => substr($s->starts_at, 0, 5), 'ends_at' => substr($s->ends_at, 0, 5), 'room' => $s->room,
+                ])->values(),
+            ])->values(),
+        ];
+    }
+
+    /** El docente de primaria guarda el horario de su grupo (mismas validaciones que el administrador). */
+    public function saveScheduleTeacher(Request $request, Group $group)
+    {
+        abort_unless(static::teacherCanEditSchedule($request->user(), $group), 403, 'Solo en primaria el docente puede arreglar el horario de su grupo.');
+        return $this->saveSchedule($request, $group);
     }
 
     /** Vista del horario: asignaturas, docentes y armado del horario semanal. */
@@ -325,9 +369,55 @@ class GroupController extends Controller
     }
 
     /** Helper para formatear el grupo y no repetir código */
+    public static function isPrimaria(Group $g): bool
+    {
+        return str_contains(mb_strtolower((string) ($g->grade?->level ?? $g->grade()->value('level'))), 'primaria');
+    }
+
+    /** ¿La asignatura es de inglés o de educación física? (en primaria pueden tener su propio docente) */
+    private static function specialty(?string $subject): ?string
+    {
+        $s = mb_strtoupper(\Illuminate\Support\Str::ascii((string) $subject));
+        return match (true) {
+            str_contains($s, 'INGLES') || str_contains($s, 'ENGLISH') => 'english',
+            str_contains($s, 'EDUCACION FISICA') || str_contains($s, 'ED. FISICA') => 'pe',
+            default => null,
+        };
+    }
+
+    /**
+     * Primaria: el docente del grupo (tutor) imparte todas las asignaturas; opcionalmente
+     * inglés y educación física tienen su propio docente.
+     */
+    private function assignPrimaryTeachers(Request $request, Group $group): void
+    {
+        if (! static::isPrimaria($group)) {
+            return;
+        }
+        $data = $request->validate([
+            'english_teacher_id' => ['nullable', new Visible(\App\Models\Teacher::class)],
+            'pe_teacher_id' => ['nullable', new Visible(\App\Models\Teacher::class)],
+        ]);
+        foreach ($group->classes()->with('subject:id,name')->get() as $c) {
+            $teacher = match (static::specialty($c->subject?->name)) {
+                'english' => $data['english_teacher_id'] ?? $group->tutor_teacher_id,
+                'pe' => $data['pe_teacher_id'] ?? $group->tutor_teacher_id,
+                default => $group->tutor_teacher_id,
+            };
+            if ($c->teacher_id !== $teacher) {
+                $c->update(['teacher_id' => $teacher]);
+            }
+        }
+    }
+
     private function formatGroup(Group $g)
     {
+        $special = static::isPrimaria($g) ? $g->classes()->with('subject:id,name')->get()
+            ->filter(fn ($c) => static::specialty($c->subject?->name) && $c->teacher_id && $c->teacher_id !== $g->tutor_teacher_id)
+            ->mapWithKeys(fn ($c) => [static::specialty($c->subject?->name) . '_teacher_id' => $c->teacher_id])->all() : [];
         return [
+            'english_teacher_id' => $special['english_teacher_id'] ?? null,
+            'pe_teacher_id' => $special['pe_teacher_id'] ?? null,
             ...$g->only(['id', 'name', 'shift', 'capacity', 'campus_id', 'grade_id', 'tutor_teacher_id', 'school_year_id']),
             'label' => $g->label,
             'grade' => $g->grade?->name,
@@ -347,7 +437,7 @@ class GroupController extends Controller
             'grade_id' => ['required', Rule::exists('grades', 'id')->where('institution_id', $inst)],
             'tutor_teacher_id' => ['nullable', new Visible(\App\Models\Teacher::class)],
             'name' => 'required|string|max:30',
-            'shift' => 'required|in:matutino,vespertino,nocturno,mixto',
+            'shift' => 'required|in:matutino,vespertino',
             'capacity' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
     }

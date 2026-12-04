@@ -158,7 +158,7 @@ const columns = [
                 <div class="imp-steps">
                     <div class="imp-step"><span>1</span><div><b>Descarga la plantilla</b><small>Tiene las columnas y una fila de ejemplo. Los campos con * son obligatorios.</small>
                         <a :href="route('alumnos.importar.plantilla')"><a-button><template #icon><DownloadOutlined /></template>Descargar plantilla .xlsx</a-button></a></div></div>
-                    <div class="imp-step"><span>2</span><div><b>Llénala con tus alumnos</b><small>Una fila por alumno. El grupo se escribe como aparece en SIGUE (p. ej. «1° A»). Si incluyes al tutor, se crea y se vincula.</small></div></div>
+                    <div class="imp-step"><span>2</span><div><b>Llénala con tus alumnos</b><small>Una fila por alumno. Para inscribirlo indica el <b>nivel</b> (Secundaria, Preparatoria, Universidad…), el <b>grado</b> (1, 2, 3 o primero, segundo, tercero…) y la <b>letra del grupo</b> (A, B…). Si incluyes al tutor, se crea y se vincula.</small></div></div>
                     <div class="imp-step"><span>3</span><div><b>Súbela aquí</b><small>Se revisa fila por fila antes de guardar nada.</small></div></div>
                 </div>
                 <FileInput v-model="imp.file" accept=".xlsx,.xls,.csv" hint="Excel (.xlsx) o CSV · máx. 10 MB" />

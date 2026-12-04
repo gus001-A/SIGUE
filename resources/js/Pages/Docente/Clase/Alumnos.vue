@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue';
-import { UserOutlined, NumberOutlined, CheckCircleOutlined, CloseCircleOutlined, TrophyOutlined, WarningOutlined } from '@ant-design/icons-vue';
+import { UserOutlined, NumberOutlined, CheckCircleOutlined, CloseCircleOutlined, TrophyOutlined, WarningOutlined, SolutionOutlined, FilePdfOutlined } from '@ant-design/icons-vue';
 import ClaseShell from '@/Components/Clase/ClaseShell.vue';
 import SgTable from '@/Components/SgTable.vue';
 import { num, gradeColor } from '@/lib/format';
@@ -15,6 +15,7 @@ const columns = [
     { title: 'Faltas', key: 'absences', dataIndex: 'absences', icon: CloseCircleOutlined, width: 100, align: 'center', filter: false },
     { title: 'Promedio', key: 'average', icon: TrophyOutlined, width: 120, align: 'center', filter: 'select', filterValue: (r) => (r.average === null ? 'Sin calificación' : r.average >= 6 ? 'Aprobando' : 'En riesgo') },
     { title: 'Incidencias', key: 'incidents', dataIndex: 'incidents', icon: WarningOutlined, width: 120, align: 'center', filter: false },
+    { title: 'Reporte', key: 'rep', icon: SolutionOutlined, width: 130, align: 'center', filter: false },
 ];
 const attColor = (v) => (v === null ? '#94a3b8' : v >= 90 ? '#2e9b43' : v >= 80 ? '#f39200' : '#e3262b');
 const risk = computed(() => props.students.filter((s) => (s.average !== null && s.average < 6) || (s.attendance_rate !== null && s.attendance_rate < 80)).length);
@@ -49,6 +50,9 @@ const risk = computed(() => props.students.filter((s) => (s.average !== null && 
                         <span v-if="record.average !== null" class="avg" :style="{ '--g': gradeColor(record.average) }">{{ num(record.average, 1) }}</span>
                         <span v-else class="sg-faint">—</span>
                     </template>
+                    <template v-else-if="column.key === 'rep'">
+                        <a :href="route('docente.reportes.alumno', [course.id, record.id])" class="rep"><FilePdfOutlined /> Reporte</a>
+                    </template>
                     <template v-else-if="column.key === 'incidents'"><b :style="{ color: record.incidents ? '#f39200' : '#94a3b8' }">{{ record.incidents }}</b></template>
                 </template>
             </SgTable>
@@ -64,5 +68,7 @@ const risk = computed(() => props.students.filter((s) => (s.average !== null && 
 .att__bar { flex: 1; height: 7px; border-radius: 999px; background: #eef2f7; overflow: hidden; }
 .att__bar i { display: block; height: 100%; border-radius: 999px; background: var(--c); }
 .att b { color: var(--c); font-size: 12.5px; min-width: 36px; text-align: right; }
+.rep { display: inline-flex; gap: 6px; align-items: center; padding: 4px 12px; border-radius: 99px; font-weight: 800; font-size: 12.5px; color: #c81e24; background: #fdeaea; }
+.rep:hover { background: #c81e24; color: #fff; }
 .avg { font-weight: 800; color: var(--g); background: color-mix(in srgb, var(--g) 10%, #fff); padding: 2px 10px; border-radius: 999px; }
 </style>

@@ -25,7 +25,7 @@ class ClassroomFeed
         return $posts->map(fn (ClassPost $p) => [
             'id' => $p->id, 'type' => $p->type, 'title' => $p->title, 'body' => $p->body, 'pinned' => $p->pinned,
             'author' => $p->author?->full_name, 'initials' => static::initials($p->author?->full_name),
-            'at' => $p->created_at?->isoFormat('D [de] MMM, HH:mm'), 'ago' => $p->created_at?->diffForHumans(),
+            'at' => $p->created_at?->isoFormat('D [de] MMM, HH:mm'), 'ago' => $p->created_at?->diffForHumans(), 'ts' => $p->created_at?->timestamp,
             'edited' => $p->updated_at && $p->created_at && $p->updated_at->gt($p->created_at->copy()->addMinute()),
             'files' => $p->fileLinks('archivos.material'),
             'links' => collect($p->links ?? [])->map(fn ($l) => static::link($l))->values()->all(),

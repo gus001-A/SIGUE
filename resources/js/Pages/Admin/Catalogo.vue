@@ -4,6 +4,7 @@ import { router, useForm } from '@inertiajs/vue3';
 import {
     PlusOutlined, BankOutlined, CalendarOutlined, ScheduleOutlined, RiseOutlined, ApartmentOutlined, BookOutlined, FileOutlined,
     EditOutlined, DeleteOutlined, SettingOutlined, FontSizeOutlined, NumberOutlined, CheckSquareOutlined, UnorderedListOutlined, AppstoreOutlined, FileTextOutlined, DatabaseOutlined,
+    FileExcelOutlined, DownloadOutlined,
 } from '@ant-design/icons-vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import PageHead from '@/Components/PageHead.vue';
@@ -39,11 +40,13 @@ function display(f, v) {
     return v ?? '—';
 }
 
+/** Columnas que el sistema llena solo (no están en el formulario). */
+const COLUMN_LABELS = { code: 'Clave' };
 const columns = computed(() => [
     ...props.catalog.columns.map((c) => {
         const f = fieldByName[c];
         return {
-            title: f?.label ?? c, key: c, icon: TYPE_ICON[f?.type] ?? FontSizeOutlined,
+            title: f?.label ?? COLUMN_LABELS[c] ?? c, key: c, icon: TYPE_ICON[f?.type] ?? FontSizeOutlined,
             filter: ['select', 'switch'].includes(f?.type) ? 'select' : 'text',
             filterValue: (r) => display(f, r[c]),
         };
@@ -60,6 +63,16 @@ function edit(r) { editing.value = r; Object.assign(form, blank(), Object.fromEn
 function submit() {
     const o = { preserveScroll: true, onSuccess: () => (open.value = false) };
     editing.value ? form.put(route('catalogos.update', [props.catalog.key, editing.value.id]), o) : form.post(route('catalogos.store', props.catalog.key), o);
+}
+// Asignaturas: importación desde Excel (la clave la genera el sistema)
+const xlsIn = ref(null);
+const importing = ref(false);
+function importXls(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    importing.value = true;
+    router.post(route('asignaturas.importar'), { file }, { forceFormData: true, preserveScroll: true, onFinish: () => (importing.value = false) });
 }
 const remove = (r) => confirmDelete({ title: `¿Eliminar ${props.catalog.singular}?`, content: r.name, onOk: () => router.delete(route('catalogos.destroy', [props.catalog.key, r.id]), { preserveScroll: true }) });
 
@@ -79,6 +92,11 @@ const width = computed(() => (hasAddress.value ? 'min(860px, 96vw)' : 'min(680px
         <PageHead :title="inTabs ? 'Catálogos' : catalog.title" :subtitle="inTabs ? 'Ciclos, periodos de evaluación, grados y tipos de documento de la institución' : catalog.subtitle"
             :icon="inTabs ? DatabaseOutlined : ICONS[catalog.icon]" back @back="router.visit(route('configuracion'))">
             <template #actions>
+                <template v-if="catalog.key === 'asignaturas'">
+                    <a :href="route('asignaturas.plantilla')"><a-button size="large"><template #icon><DownloadOutlined style="color: #1d7fc9" /></template>Plantilla</a-button></a>
+                    <a-button size="large" :loading="importing" @click="xlsIn?.click()"><template #icon><FileExcelOutlined style="color: #2e9b43" /></template>Importar Excel</a-button>
+                    <input ref="xlsIn" type="file" accept=".xlsx,.xls,.csv" hidden @change="importXls" />
+                </template>
                 <a-button type="primary" size="large" @click="create"><template #icon><PlusOutlined /></template>Agregar {{ catalog.singular }}</a-button>
             </template>
         </PageHead>

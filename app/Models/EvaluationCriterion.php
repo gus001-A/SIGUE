@@ -25,7 +25,8 @@ class EvaluationCriterion extends Model
     ];
 
     /** manual = el docente captura; tareas = promedio de entregas ligadas; asistencia = % de asistencia. */
-    public const SOURCES = ['manual' => 'Captura manual', 'tareas' => 'Promedio de tareas ligadas', 'asistencia' => 'Porcentaje de asistencia'];
+    public const SOURCES = ['manual' => 'Captura manual', 'tareas' => 'Promedio de tareas ligadas', 'examenes' => 'Promedio de exámenes del Classroom',
+        'asistencia' => 'Porcentaje de asistencia'];
 
     public function groupSubject() { return $this->belongsTo(GroupSubject::class); }
     public function period() { return $this->belongsTo(Period::class); }

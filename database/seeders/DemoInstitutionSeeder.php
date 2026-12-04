@@ -62,6 +62,8 @@ class DemoInstitutionSeeder extends Seeder
         mt_srand(2026);
 
         $super = $this->user(null, 'superadmin@sigue.mx', 'ADMINISTRADOR', 'SIGUE', null, Role::SUPERADMIN);
+        // Depurador del banco de recursos (cuenta global, solo el módulo del banco)
+        $this->user(null, 'depurador@sigue.mx', 'DEPURADOR', 'BANCO', null, Role::DEPURADOR);
 
         $inst = Institution::updateOrCreate(['slug' => 'colegio-demo'], [
             'name' => 'COLEGIO DEMO SIGUE',

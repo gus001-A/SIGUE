@@ -1,8 +1,8 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { TrophyOutlined, ReadOutlined, CheckCircleOutlined, CloseCircleOutlined, FileDoneOutlined, UserOutlined, InfoCircleOutlined, BarChartOutlined, RightOutlined } from '@ant-design/icons-vue';
 import BarChart from '@/Components/BarChart.vue';
-import SgModal from '@/Components/SgModal.vue';
+import { router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import PortalHeader from '@/Components/PortalHeader.vue';
 import StatCard from '@/Components/StatCard.vue';
@@ -20,9 +20,7 @@ const cell = (r, p) => r.periods[p.id]?.final ?? r.periods[p.id]?.partial ?? nul
 const best = (r) => { const v = props.periods.map((p) => cell(r, p)).filter((x) => x !== null); return v.length ? v[v.length - 1] : null; };
 const SERIES_COLORS = ['#1d7fc9', '#7c4ddb', '#14a39a', '#f39200'];
 const chartSeries = computed(() => props.periods.map((p, i) => ({ name: p.name, color: SERIES_COLORS[i % SERIES_COLORS.length], data: props.rows.map((r) => cell(r, p)) })));
-const detailOpen = ref(false);
-const detail = ref(null);
-const openDetail = (r) => { detail.value = r; detailOpen.value = true; };
+const openDetail = (r) => router.visit(route('portal.calificacion', r.id));
 </script>
 
 <template>
@@ -70,21 +68,6 @@ const openDetail = (r) => { detail.value = r; detailOpen.value = true; };
         </div>
         <p class="note"><InfoCircleOutlined /> "Parcial" es un cálculo preliminar con lo capturado por el docente; la calificación final es la que el docente publica al cerrar el periodo.</p>
 
-        <!-- Desglose de una materia -->
-        <SgModal v-model:open="detailOpen" title="Desglose de calificaciones" :subtitle="detail ? `${detail.subject} · ${detail.teacher || 'Sin docente'}` : ''" :icon="ReadOutlined"
-            color="linear-gradient(135deg, #7c4ddb, #1d7fc9)" :footer="false" :width="periods.length > 2 ? 'min(1040px, 96vw)' : 'min(760px, 96vw)'">
-            <div v-if="detail" class="dg" :style="{ '--n': Math.min(periods.length, 3) }">
-                <section v-for="p in periods" :key="p.id" class="dg__card" :style="{ '--g': cell(detail, p) !== null ? gradeColor(cell(detail, p), passing) : '#94a3b8' }">
-                    <header><b>{{ p.name }}</b><span>{{ cell(detail, p) !== null ? num(cell(detail, p), 1) : '—' }}</span></header>
-                    <small class="dg__note">{{ detail.periods[p.id].final !== null ? 'Calificación final publicada' : detail.periods[p.id].partial !== null ? 'Parcial (sin publicar)' : 'Sin calificación' }}</small>
-                    <div v-if="!detail.periods[p.id].criteria.length" class="dg__empty">Sin criterios definidos</div>
-                    <div v-for="(c, ci) in detail.periods[p.id].criteria" :key="c.name" class="dg__crit" :style="{ '--k': PALETTE[ci % PALETTE.length] }">
-                        <div class="dg__top"><span>{{ c.name }}</span><em>{{ c.weight }}%</em><b>{{ c.score !== null ? num(c.score, 1) : '—' }}</b></div>
-                        <div class="dg__bar"><i :style="{ width: (c.score ?? 0) * 10 + '%' }" /></div>
-                    </div>
-                </section>
-            </div>
-        </SgModal>
     </AppLayout>
 </template>
 

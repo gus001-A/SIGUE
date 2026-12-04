@@ -34,6 +34,13 @@ class SetTenant
             return $next($request);
         }
 
+        // El depurador del banco es una cuenta global: nunca entra a una institución ni a un plantel.
+        if ($user->hasRole(\App\Models\Role::DEPURADOR)) {
+            $request->session()->forget(['tenant_id', 'campus_id']);
+            Tenant::set(null);
+            return $next($request);
+        }
+
         Tenant::set($user->institution_id);
 
         $institution = Tenant::institution();

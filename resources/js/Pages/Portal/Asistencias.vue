@@ -24,7 +24,8 @@ const totalSessions = computed(() =>
 );
 const rate = computed(() => {
     if (totalSessions.value === 0) return 0;
-    const valid = props.summary.presente + props.summary.justificada;
+    // Igual que en el expediente, el panel y los reportes: solo la falta resta asistencia
+    const valid = totalSessions.value - props.summary.falta;
     return Math.round((valid / totalSessions.value) * 100);
 });
 

@@ -12,6 +12,7 @@ import {
 import MobileLayout from '@/Layouts/MobileLayout.vue';
 import MDialog from '@/Components/App/MDialog.vue';
 import RubricView from '@/Components/Classroom/RubricView.vue';
+import ExamSheet from '@/Components/Classroom/ExamSheet.vue';
 import CommentThread from '@/Components/Classroom/CommentThread.vue';
 import { ripple as vRipple, initials } from '@/lib/ripple';
 import { message } from '@/lib/notify';
@@ -21,7 +22,9 @@ const props = defineProps({
     classComments: Array, privateComments: { type: [Object, Array], default: () => ({}) }, section: String, periods: Array, periodId: [Number, null],
 });
 const hasRubric = computed(() => (props.assignment.rubric ?? []).length > 0);
-const list = ref(props.works.map((w) => ({ ...w, draft: w.score, rub: [...(w.rubric_scores ?? [])] })));
+const isExam = computed(() => props.assignment.type === 'examen');
+const list = ref(props.works.map((w) => ({ ...w, draft: w.score ?? (w.submitted && w.auto_total != null ? w.auto_total : null), rub: [...(w.rubric_scores ?? [])], ans: { ...(w.answer_scores ?? {}) } })));
+function setAns(w, v) { w.ans = v; w.draft = Math.round(Object.values(v).reduce((t, x) => t + (Number(x) || 0), 0) * 100) / 100; }
 const priv = ref(Array.isArray(props.privateComments) ? {} : { ...props.privateComments });
 
 const FILTERS = computed(() => [
@@ -33,7 +36,7 @@ const filter = ref(FILTERS.value[0].n ? 'entregados' : 'asignados');
 const shown = computed(() => list.value.filter((w) => (filter.value === 'entregados' ? w.submitted && w.score == null
     : filter.value === 'calificados' ? w.score != null : !w.submitted && w.score == null)));
 const st = (w) => (w.score != null ? { t: `${Number(w.score)}/${props.assignment.max_score}`, c: '#146c2e' }
-    : w.submitted ? { t: w.late ? 'Entregado tarde' : 'Entregado', c: w.late ? '#b06000' : '#0b57d0' }
+    : w.submitted ? { t: w.late ? 'Entregado tarde' : 'Entregado', c: w.late ? '#b35f00' : '#1d7fc9' }
         : w.missing ? { t: 'Falta', c: '#b3261e' } : { t: 'Asignado', c: '#444746' });
 
 const selId = ref(null);
@@ -63,7 +66,8 @@ async function confirmReturn() {
         }
         const score = w.draft === '' || w.draft == null ? null : Number(w.draft);
         await axios.post(route('docente.actividades.calificar', props.assignment.id),
-            { student_id: w.id, score, ...(hasRubric.value ? { rubric_scores: props.assignment.rubric.map((_, i) => w.rub[i] ?? null) } : {}) },
+            { student_id: w.id, score, ...(hasRubric.value ? { rubric_scores: props.assignment.rubric.map((_, i) => w.rub[i] ?? null) } : {}),
+                ...(isExam.value && w.submitted ? { answer_scores: w.ans } : {}) },
             { headers: { Accept: 'application/json' } });
         w.score = score;
         w.rubric_scores = [...w.rub];
@@ -124,6 +128,8 @@ const iconOf = (n = '') => {
                     <p v-if="sel.late" class="warn"><WarningOutlined /> Entregado después de la fecha límite.</p>
                     <p v-if="!sel.submitted" class="none">{{ sel.missing ? 'No entregó a tiempo.' : 'Aún no entrega.' }} Puedes calificar directo (p. ej. trabajo en papel).</p>
                     <p v-if="sel.content" class="txt">{{ sel.content }}</p>
+                    <ExamSheet v-if="isExam && sel.submitted" :key="'x' + sel.id" :questions="assignment.questions" :answers="sel.answers" :scores="sel.ans" mode="review" reveal gradable
+                        class="exs" @update:scores="(v) => setAns(sel, v)" />
                     <a v-for="f in sel.files" :key="f.url" v-ripple :href="f.url" target="_blank" rel="noopener" class="fc">
                         <span class="fc__th"><img v-if="isImg(f.name)" :src="f.url" alt="" /><component :is="iconOf(f.name)[0]" v-else :style="{ color: iconOf(f.name)[1] }" /></span>
                         <span class="fc__t"><b>{{ f.name }}</b><small>Toca para abrir</small></span>
@@ -155,22 +161,25 @@ const iconOf = (n = '') => {
 
 <style scoped>
 .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 6px 16px 0; }
-.sum div { background: var(--m-surface); border-radius: 16px; padding: 10px; display: flex; flex-direction: column; align-items: center; border: 1px solid #e1e3e1; }
-.sum b { font-size: 24px; font-weight: 400; }
-.sum small { font-size: 12px; color: var(--m-on-var); }
+.sum div { background: var(--m-surface); border-radius: 18px; padding: 12px 10px; display: flex; flex-direction: column; align-items: center; box-shadow: var(--m-shadow); }
+.sum div:nth-child(1) b { color: #f39200; }
+.sum div:nth-child(2) b { color: #1d7fc9; }
+.sum div:nth-child(3) b { color: #2e9b43; }
+.sum b { font-size: 24px; font-weight: 800; }
+.sum small { font-size: 11.5px; font-weight: 600; color: var(--m-on-var); }
 .meta { margin: 8px 18px 0; font-size: 12.5px; color: var(--m-on-var); }
 .chips { display: flex; gap: 8px; padding: 10px 16px; overflow-x: auto; scrollbar-width: none; }
-.chips button { flex: none; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--m-outline-var); background: none; font-family: inherit; font-size: 13px; font-weight: 500; color: var(--m-on-var); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
-.chips button.on { background: var(--m-sec-c); border-color: transparent; color: #001d35; }
+.chips button { flex: none; height: 34px; padding: 0 12px; border-radius: 11px; border: 0; background: var(--m-surface); box-shadow: var(--m-shadow); font-family: inherit; font-size: 12.5px; font-weight: 700; color: var(--m-on-var); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.chips button.on { background: var(--m-primary); color: #fff; }
 .chips i { font-style: normal; opacity: .7; }
 .empty { margin: 30px; text-align: center; color: var(--m-on-var); display: flex; gap: 8px; justify-content: center; }
-.row { width: 100%; display: flex; align-items: center; gap: 14px; padding: 10px 16px; border: 0; background: none; text-align: left; font-family: inherit; cursor: pointer; color: var(--m-on); }
-.av { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: #7c4ddb; color: #fff; font-size: 13px; font-weight: 500; flex: none; }
+.row { width: calc(100% - 32px); margin: 0 16px 8px; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 0; border-radius: 18px; background: var(--m-surface); box-shadow: var(--m-shadow); text-align: left; font-family: inherit; cursor: pointer; color: var(--m-on); }
+.av { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: linear-gradient(135deg, #7c4ddb, #1d7fc9); color: #fff; font-size: 13px; font-weight: 700; flex: none; }
 .av img { width: 100%; height: 100%; object-fit: cover; }
 .row__t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.row__t b { font-size: 14.5px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row__t b { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row__t small { font-size: 12px; color: var(--m-on-var); }
-.row__s { font-size: 13px; font-weight: 500; white-space: nowrap; }
+.row__s { font-size: 12.5px; font-weight: 800; white-space: nowrap; }
 
 .scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .32); z-index: 8; }
 .fade-enter-active, .fade-leave-active { transition: opacity .2s; }
@@ -178,7 +187,7 @@ const iconOf = (n = '') => {
 .sh { position: absolute; left: 0; right: 0; bottom: 0; top: 48px; z-index: 9; background: var(--m-surface-1); border-radius: 28px 28px 0 0; display: flex; flex-direction: column; box-shadow: 0 -2px 12px rgba(0, 0, 0, .15); }
 .sh__h { display: flex; align-items: center; gap: 8px; padding: 12px 8px 10px 4px; border-bottom: 1px solid #e1e3e1; }
 .sh__who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.sh__who b { font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh__who b { font-size: 15px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh__who small { font-size: 12.5px; font-weight: 500; }
 .ib { width: 40px; height: 40px; border-radius: 50%; border: 0; background: none; color: var(--m-on-var); font-size: 15px; cursor: pointer; flex: none; }
 .ib:disabled { opacity: .3; }
@@ -192,15 +201,17 @@ const iconOf = (n = '') => {
 .fc__t { flex: 1; min-width: 0; padding: 0 14px; display: flex; flex-direction: column; justify-content: center; }
 .fc__t b { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc__t small { font-size: 12px; color: var(--m-on-var); }
-.grade { position: relative; display: flex; align-items: center; height: 60px; border: 1px solid var(--m-outline); border-radius: 8px; padding: 0 16px; margin-top: 10px; background: var(--m-surface); }
-.grade:focus-within { border: 2px solid #0b57d0; padding: 0 15px; }
+.grade { position: relative; display: flex; align-items: center; height: 60px; border: 1px solid var(--m-outline-var); border-radius: 14px; padding: 0 16px; margin-top: 10px; background: var(--m-surface); }
+.grade:focus-within { border: 2px solid #1d7fc9; padding: 0 15px; }
 .grade.on { border-color: #146c2e; }
 .grade__l { position: absolute; top: -9px; left: 12px; padding: 0 4px; background: var(--m-surface-1); font-size: 12px; color: var(--m-on-var); }
-.grade input { flex: 1; border: 0; outline: 0; background: none; font-family: inherit; font-size: 22px; font-weight: 500; color: #146c2e; text-align: right; min-width: 0; }
+.grade input { flex: 1; border: 0; outline: 0; background: none; font-family: inherit; font-size: 22px; font-weight: 800; color: #1f8a4c; text-align: right; min-width: 0; }
 .grade__m { font-size: 20px; color: var(--m-on-var); margin-left: 4px; }
 .hint { font-size: 12px; color: var(--m-on-var); }
 .pv { margin-top: 6px; padding-top: 12px; border-top: 1px solid #e1e3e1; }
-.sh__act { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--m-surface-2); }
-.btn { width: 100%; height: 52px; border-radius: 26px; border: 0; background: #0b57d0; color: #fff; font-family: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
-.dlg__ta { width: 100%; border: 2px solid #0b57d0; border-radius: 16px; padding: 10px 12px; font-family: inherit; font-size: 14px; resize: none; outline: 0; background: #fff; margin-top: 6px; }
+.sh__act { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--m-surface); box-shadow: 0 -10px 30px -18px rgba(15, 31, 51, .35); }
+.btn { width: 100%; height: 52px; border-radius: 16px; border: 0; background: var(--m-hero); color: #fff; font-family: inherit; font-size: 15px; font-weight: 800; cursor: pointer; box-shadow: 0 12px 22px -12px rgba(29, 127, 201, .95); }
+.dlg__ta { width: 100%; border: 2px solid #1d7fc9; border-radius: 16px; padding: 10px 12px; font-family: inherit; font-size: 14px; resize: none; outline: 0; background: #fff; margin-top: 6px; }
+.exs { margin: 4px 0; }
+.exs :deep(.es__q) { padding: 12px; }
 </style>

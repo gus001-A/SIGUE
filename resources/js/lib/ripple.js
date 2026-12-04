@@ -21,8 +21,9 @@ export const ripple = {
 };
 
 /** Paleta de las clases (como los temas de Google Classroom). */
-export const CLASS_THEMES = ['#1967d2', '#188038', '#e37400', '#7c4ddb', '#c5221f', '#129eaf', '#d01884', '#3c4043'];
-export const classColor = (classes, id) => CLASS_THEMES[Math.max(0, (classes ?? []).findIndex((c) => c.id === id)) % CLASS_THEMES.length];
+export const CLASS_THEMES = ['#1d7fc9', '#2e9b43', '#f39200', '#7c4ddb', '#e0457b', '#12a4a0', '#e8533b', '#3f51b5'];
+export const classColor = (classes, id) => (classes ?? []).find((c) => c.id === id)?.color
+    || CLASS_THEMES[Math.max(0, (classes ?? []).findIndex((c) => c.id === id)) % CLASS_THEMES.length];
 
 /** "dd/mm/aaaa HH:mm" → Date (o null). */
 export function parseDue(s) {

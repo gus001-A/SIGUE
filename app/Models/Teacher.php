@@ -29,6 +29,11 @@ class Teacher extends Model
     ];
 
     public function user() { return $this->belongsTo(User::class); }
+
+    public function photoUrl(): ?string
+    {
+        return $this->photo_path ? route('archivos.foto-docente', $this) . '?v=' . substr(md5($this->photo_path), 0, 8) : null;
+    }
     public function classes() { return $this->hasMany(GroupSubject::class); }
 
     public function getFullNameAttribute(): string

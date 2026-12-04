@@ -1,10 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { router, useForm, usePage } from '@inertiajs/vue3';
+import { Link, router, useForm, usePage } from '@inertiajs/vue3';
 import {
     UserOutlined, PlusOutlined, CheckCircleOutlined, WarningOutlined, IdcardOutlined, NumberOutlined, ReadOutlined,
     BookOutlined, FlagOutlined, SettingOutlined, EditOutlined, DeleteOutlined, MailOutlined, PhoneOutlined, CalendarOutlined,
-    KeyOutlined, SolutionOutlined, CheckCircleFilled, ClockCircleOutlined, StopOutlined, SafetyCertificateOutlined, BankOutlined,
+    KeyOutlined, SolutionOutlined, EyeOutlined, CheckCircleFilled, ClockCircleOutlined, StopOutlined, SafetyCertificateOutlined, BankOutlined,
 } from '@ant-design/icons-vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import PageHead from '@/Components/PageHead.vue';
@@ -12,6 +12,7 @@ import StatCard from '@/Components/StatCard.vue';
 import SgTable from '@/Components/SgTable.vue';
 import SgModal from '@/Components/SgModal.vue';
 import DateField from '@/Components/DateField.vue';
+import FotoCaja from '@/Components/FotoCaja.vue';
 import { confirmDelete } from '@/lib/notify';
 
 const props = defineProps({ items: Array, options: Object, stats: Object, filters: Object });
@@ -28,7 +29,7 @@ const STATUS_MAP = {
 const open = ref(false);
 const editing = ref(null);
 const blank = { employee_number: '', name: '', paternal_surname: '', maternal_surname: '', email: '', phone: '', curp: '', rfc: '', specialty: '', hired_on: null, status: 'activo',
-    gender: null, degree: null, career: '', alma_mater: '', professional_license: '', create_account: true };
+    gender: null, degree: null, career: '', alma_mater: '', professional_license: '', create_account: true, photo: null, remove_photo: false };
 const GENDERS = [{ value: 'F', label: 'Mujer' }, { value: 'M', label: 'Hombre' }, { value: 'X', label: 'Prefiere no decir' }];
 const DEGREE_COLOR = { doctorado: '#7c4ddb', maestria: '#1d7fc9', especialidad: '#14a39a', licenciatura: '#2e9b43', ingenieria: '#2e9b43', normal: '#f39200', tecnico: '#e0457b', bachillerato: '#64748b' };
 const form = useForm({ ...blank });
@@ -43,22 +44,31 @@ const previewName = computed(() => {
     return [title, form.name, form.paternal_surname, form.maternal_surname].filter(Boolean).join(' ') || '—';
 });
 function create() { editing.value = null; Object.assign(form, blank); form.clearErrors(); open.value = true; }
-function edit(r) { editing.value = r; Object.assign(form, { ...blank, ...r, create_account: false }); form.clearErrors(); open.value = true; }
+function edit(r) { editing.value = r; Object.assign(form, { ...blank, ...r, create_account: false, photo: null, remove_photo: false }); form.clearErrors(); open.value = true; }
 function submit() {
-    const o = { preserveScroll: true, onSuccess: () => (open.value = false) };
-    editing.value ? form.put(route('docentes.update', editing.value.id), o) : form.post(route('docentes.store'), o);
+    const o = { preserveScroll: true, forceFormData: true, onSuccess: () => (open.value = false) };
+    form.transform((d) => ({ ...d, remove_photo: d.remove_photo ? 1 : 0, create_account: d.create_account ? 1 : 0 }));
+    editing.value ? form.post(route('docentes.update.foto', editing.value.id), o) : form.post(route('docentes.store'), o);
 }
 const remove = (r) => confirmDelete({ title: '¿Eliminar docente?', content: `${r.full_name}. Si tiene clases asignadas solo se marcará como inactivo.`, onOk: () => router.delete(route('docentes.destroy', r.id), { preserveScroll: true }) });
 
 // --- COLUMNAS ---
 const columns = [
     { title: 'Docente', key: 'name', icon: UserOutlined, filterValue: (r) => `${r.display_name} ${r.employee_number ?? ''} ${r.email ?? ''} ${r.phone ?? ''}` },
-    { title: 'Formación', key: 'degree', icon: SolutionOutlined, width: 250, filter: 'select', filterValue: (r) => r.degree_label ?? 'Sin registrar' },
-    { title: 'Carga académica', key: 'subjects', icon: BookOutlined, width: 280, filterValue: (r) => (r.subjects.length ? r.subjects.map((s) => `${s.name} ${s.groups.join(' ')}`).join(' ') : 'Sin materias') },
+    { title: 'Materia que imparte', key: 'subjects', icon: BookOutlined, width: 360, filterValue: (r) => (r.subjects.length ? r.subjects.map((s) => s.name).join(' ') : 'Sin materias') },
     { title: 'Estado', key: 'status', icon: FlagOutlined, width: 130, filter: 'select', filterValue: (r) => STATUS_MAP[r.status]?.label ?? r.status },
-    { title: 'Acceso', key: 'account', icon: KeyOutlined, width: 165, filter: 'select', filterValue: (r) => (r.has_account ? 'Con cuenta' : 'Sin cuenta') },
-    { title: 'Acciones', key: 'actions', icon: SettingOutlined, width: 100, align: 'center' },
+    { title: 'Acciones', key: 'actions', icon: SettingOutlined, width: 140, align: 'center' },
 ];
+const SUBJ_COLORS = ['#1d7fc9', '#14a39a', '#2e9b43', '#f39200', '#e8533b', '#e0457b', '#7c4ddb', '#3f51b5'];
+const subjColor = (name) => SUBJ_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % SUBJ_COLORS.length];
+
+// Abrir la edición al venir desde la ficha (?editar=ID)
+const pre = Number(new URLSearchParams(location.search).get('editar'));
+if (pre && canEdit) {
+    const r = props.items.find((x) => x.id === pre);
+    if (r) edit(r);
+    history.replaceState(history.state, '', location.pathname);
+}
 </script>
 
 <template>
@@ -79,9 +89,9 @@ const columns = [
                     <!-- Docente -->
                     <template v-if="column.key === 'name'">
                         <div class="tch" :style="{ '--c': DEGREE_COLOR[record.degree] ?? '#7c4ddb' }">
-                            <span class="tch__av">{{ record.name?.[0] }}{{ record.paternal_surname?.[0] }}<i v-if="record.title">{{ record.title }}</i></span>
+                            <span class="tch__av"><img v-if="record.photo_url" :src="record.photo_url" alt="" /><template v-else>{{ record.name?.[0] }}{{ record.paternal_surname?.[0] }}</template><i v-if="record.title">{{ record.title }}</i></span>
                             <span class="tch__txt">
-                                <b :title="record.display_name">{{ record.display_name }}</b>
+                                <Link :href="route('docentes.show', record.id)" class="tch__name" :title="record.display_name">{{ record.display_name }}</Link>
                                 <span class="tch__meta">
                                     <span class="emp"><NumberOutlined /> {{ record.employee_number || 'S/N' }}</span>
                                     <span v-if="record.email"><MailOutlined /> {{ record.email }}</span>
@@ -104,10 +114,7 @@ const columns = [
                     <!-- Carga académica -->
                     <template v-else-if="column.key === 'subjects'">
                         <div v-if="record.subjects.length" class="load">
-                            <span class="load__n"><b>{{ record.classes_count }}</b> clase{{ record.classes_count === 1 ? '' : 's' }}</span>
-                            <a-tooltip v-for="s in record.subjects" :key="s.name" :title="`Grupos: ${s.groups.join(', ')}`">
-                                <span class="subj"><BookOutlined /> {{ s.name }} <i>{{ s.groups.join(' · ') }}</i></span>
-                            </a-tooltip>
+                            <span v-for="s in record.subjects" :key="s.name" class="subj" :style="{ '--k': subjColor(s.name) }"><BookOutlined /> {{ s.name }}</span>
                         </div>
                         <span v-else class="sg-badge" style="--c: #f39200">Sin materias asignadas</span>
                     </template>
@@ -127,9 +134,10 @@ const columns = [
 
                     <!-- Acciones -->
                     <template v-else-if="column.key === 'actions'">
-                        <div v-if="canEdit" class="sg-actions">
-                            <a-tooltip title="Editar"><a-button class="sg-ab navy" @click="edit(record)"><EditOutlined /></a-button></a-tooltip>
-                            <a-tooltip title="Eliminar"><a-button class="sg-ab red" @click="remove(record)"><DeleteOutlined /></a-button></a-tooltip>
+                        <div class="sg-actions">
+                            <a-tooltip title="Ver ficha"><Link :href="route('docentes.show', record.id)"><a-button class="sg-ab blue"><EyeOutlined /></a-button></Link></a-tooltip>
+                            <template v-if="canEdit"><a-tooltip title="Editar"><a-button class="sg-ab navy" @click="edit(record)"><EditOutlined /></a-button></a-tooltip>
+                            <a-tooltip title="Eliminar"><a-button class="sg-ab red" @click="remove(record)"><DeleteOutlined /></a-button></a-tooltip></template>
                         </div>
                     </template>
                 </template>
@@ -140,6 +148,10 @@ const columns = [
             :icon="UserOutlined" color="linear-gradient(135deg, #7c4ddb, #1d7fc9)" width="min(1080px, 96vw)" :loading="form.processing" @ok="submit">
             <a-form layout="vertical" class="sg-grid-4">
                 <div class="sg-sec full" style="--c: #7c4ddb"><UserOutlined /> Datos personales y laborales</div>
+                <div class="dfoto">
+                    <FotoCaja v-model="form.photo" :actual="editing?.photo_url" color="#7c4ddb" @quitar="form.remove_photo = true" />
+                    <p v-if="form.errors.photo" class="dfoto__err">{{ form.errors.photo }}</p>
+                </div>
                 <a-form-item label="Nombre(s)" required v-bind="err('name')"><a-input v-model:value="form.name"><template #prefix><UserOutlined style="color: #7c4ddb" /></template></a-input></a-form-item>
                 <a-form-item label="Apellido paterno" required v-bind="err('paternal_surname')"><a-input v-model:value="form.paternal_surname" /></a-form-item>
                 <a-form-item label="Apellido materno" v-bind="err('maternal_surname')"><a-input v-model:value="form.maternal_surname" /></a-form-item>
@@ -169,6 +181,9 @@ const columns = [
 </template>
 
 <style scoped>
+.dfoto { grid-row: span 4; }
+.dfoto__err { margin: 6px 0 0; font-size: 12px; color: #c81e24; width: 180px; }
+.tch__av img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
 .title-preview { margin-left: auto; font-size: 12px; font-weight: 500; color: #64748b; text-transform: none; letter-spacing: 0; }
 .title-preview b { color: #0b2f55; }
 
@@ -192,12 +207,15 @@ const columns = [
 .edu__uni { color: #94a3b8 !important; }
 
 /* Carga académica */
-.load { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.load { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.tch__name { color: #0f172a; font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tch__name:hover { color: #7c4ddb; text-decoration: underline; }
 .load__n { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .05em; }
 .load__n b { color: #0b2f55; font-size: 12.5px; }
 .subj { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #0b3f6e; background: #fff; border: 1px solid #dbe7f3;
     border-radius: 8px; padding: 1px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.subj .anticon { color: #f39200; }
+.load .subj { color: color-mix(in srgb, var(--k) 80%, #0b2f55); background: color-mix(in srgb, var(--k) 9%, #fff); border-color: color-mix(in srgb, var(--k) 28%, #fff); padding: 3px 10px; border-radius: 99px; font-weight: 700; }
+.load .subj .anticon { color: var(--k); }
 .subj i { font-style: normal; font-weight: 600; color: #94a3b8; }
 
 /* Acceso */

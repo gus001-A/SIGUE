@@ -16,7 +16,11 @@ import {
     FileUnknownOutlined, WarningOutlined, InboxOutlined, TeamOutlined, TableOutlined,
     CloseOutlined, SortAscendingOutlined, ExportOutlined, MoreOutlined, CheckOutlined, DownloadOutlined, FilePdfFilled, FileImageFilled,
     FileWordFilled, FileExcelFilled, FileFilled, DoubleRightOutlined, DoubleLeftOutlined, ReadOutlined,
+    FormOutlined, PieChartOutlined, RedoOutlined, FieldTimeOutlined,
 } from '@ant-design/icons-vue';
+import ExamSheet from '@/Components/Classroom/ExamSheet.vue';
+import ExamSummary from '@/Components/Classroom/ExamSummary.vue';
+import { confirmAction } from '@/lib/notify';
 import CommentThread from '@/Components/Classroom/CommentThread.vue';
 import RubricView from '@/Components/Classroom/RubricView.vue';
 import FileChips from '@/Components/FileChips.vue';
@@ -41,15 +45,28 @@ const instrOpen = ref(false);
 const rubricFull = ref(false);
 const rubricMax = computed(() => (props.assignment.rubric ?? []).reduce((t, c) => t + Math.max(0, ...c.levels.map((l) => Number(l.points) || 0)), 0));
 
-const TYPE_ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined };
+const TYPE_ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined, examen: FormOutlined };
+const isExam = computed(() => props.assignment.type === 'examen');
+const summaryOpen = ref(false);
 const STATUS = {
     asignada: { label: 'Asignada', c: '#5f6368' }, entregada: { label: 'Entregada', c: '#1967d2' },
     calificada: { label: 'Calificada', c: '#188038' }, devuelta: { label: 'Devuelta', c: '#7c4ddb' },
 };
-const st = (w) => (w.missing && !w.submitted && w.score === null ? { label: 'Falta entregar', c: '#d93025' } : STATUS[w.status] ?? STATUS.asignada);
+const st = (w) => {
+    if (w.missing && !w.submitted && w.score === null) return { label: isExam.value ? 'Sin contestar' : 'Falta entregar', c: '#d93025' };
+    if (isExam.value && w.submitted && w.score === null) return w.pending_review ? { label: 'Por revisar', c: '#e37400' } : { label: 'Contestado', c: '#1967d2' };
+    return STATUS[w.status] ?? STATUS.asignada;
+};
 
 // Copia editable de los trabajos (calificación y comentario por alumno)
-const toRow = (w) => ({ ...w, draft: w.score, note: w.feedback ?? '', rub: [...(w.rubric_scores ?? [])] });
+const toRow = (w) => ({ ...w, draft: w.score ?? (w.submitted && w.auto_total != null ? w.auto_total : null), note: w.feedback ?? '', rub: [...(w.rubric_scores ?? [])],
+    ans: { ...(w.answer_scores ?? {}) } });
+/** Examen: al cambiar los puntos de una pregunta la calificación es la suma. */
+function setAnswerScores(w, v) {
+    w.ans = v;
+    w.draft = Math.round(Object.values(v).reduce((t, x) => t + (Number(x) || 0), 0) * 100) / 100;
+}
+const ansKey = (o) => JSON.stringify(Object.keys(o ?? {}).sort().map((k) => [k, o[k] ?? null]));
 const list = ref(props.works.map(toRow));
 watch(() => props.works, (v) => (list.value = v.map(toRow)));
 /** Al elegir niveles de la rúbrica la calificación se suma sola. */
@@ -90,10 +107,15 @@ async function devolver(w = sel.value, silent = false) {
     saving.value = true;
     try {
         await axios.post(route('docente.actividades.calificar', props.assignment.id),
-            { student_id: w.id, score: w.draft === '' ? null : w.draft, ...(hasRubric.value ? { rubric_scores: props.assignment.rubric.map((_, i) => w.rub[i] ?? null) } : {}) },
+            { student_id: w.id, score: w.draft === '' ? null : w.draft, ...(hasRubric.value ? { rubric_scores: props.assignment.rubric.map((_, i) => w.rub[i] ?? null) } : {}),
+                ...(isExam.value && w.submitted ? { answer_scores: w.ans } : {}) },
             { headers: { Accept: 'application/json' } });
         w.score = w.draft === '' ? null : w.draft;
         w.rubric_scores = [...w.rub];
+        if (isExam.value) {
+            w.answer_scores = { ...w.ans }; w.pending_review = Object.values(w.ans).some((x) => x === null);
+            router.reload({ only: ['assignment'], preserveScroll: true }); // actualiza el resumen de respuestas
+        }
         if (w.score !== null) w.status = 'calificada';
         if (!silent) message.success(`Trabajo devuelto a ${w.list_name.split(',')[1]?.trim() || w.list_name}.`);
         if (!silent) { const next = shown.value.slice(idx.value + 1).find((x) => x.submitted && x.score === null); if (next) selectedId.value = next.id; }
@@ -112,7 +134,14 @@ const stats = computed(() => ({
 }));
 /** Estado como en Google: Sin calificar / No devuelto (cambios sin guardar) / Devuelto. */
 const rubKey = (arr) => JSON.stringify((props.assignment.rubric ?? []).map((_, i) => arr?.[i] ?? null));
-const dirty = (w) => String(w.draft ?? '') !== String(w.score ?? '') || (hasRubric.value && rubKey(w.rub) !== rubKey(w.rubric_scores));
+const dirty = (w) => String(w.draft ?? '') !== String(w.score ?? '') || (hasRubric.value && rubKey(w.rub) !== rubKey(w.rubric_scores))
+    || (isExam.value && ansKey(w.ans) !== ansKey(w.answer_scores));
+/** Otro intento: borra las respuestas del alumno para que vuelva a contestar. */
+function reopen(w = sel.value) {
+    if (!w) return;
+    confirmAction({ title: '¿Permitir otro intento?', content: `Se borrarán las respuestas y la calificación de ${firstName(w)} para que vuelva a contestar el examen.`, okText: 'Permitir',
+        onOk: () => router.post(route('docente.actividades.reabrir', props.assignment.id), { student_id: w.id }, { preserveScroll: true }) });
+}
 const state = computed(() => {
     const w = sel.value;
     if (!w) return null;
@@ -159,7 +188,7 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
 </script>
 
 <template>
-    <ClaseShell :course="course" :section="section" :count="students.length">
+    <ClaseShell :course="course" :section="section" :count="students.length" :tabs="false">
         <div class="gt">
             <!-- ===== Barra superior ===== -->
             <header class="gt__bar">
@@ -177,7 +206,8 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
                     <span>{{ curFile.name }}</span>
                     <a-tooltip title="Abrir en una ventana nueva"><a :href="curFile.url" target="_blank" rel="noopener" class="gt__ib"><ExportOutlined /></a></a-tooltip>
                 </div>
-                <div v-else class="gt__ttl"><b>{{ assignment.title }}</b><small>{{ assignment.type_label }} · {{ assignment.max_score }} puntos</small></div>
+                <div v-else class="gt__ttl"><b>{{ assignment.title }}</b><small>{{ assignment.type_label }} · {{ assignment.max_score }} puntos<template v-if="isExam"> · {{ assignment.summary?.responses ?? 0 }} respuestas</template></small></div>
+                <a-button v-if="isExam" shape="round" class="gt__sum" @click="summaryOpen = true"><PieChartOutlined /> Resumen</a-button>
                 <span class="gt__sp" />
                 <span v-if="state" class="gt__state" :style="{ color: state.c }">{{ state.t }}</span>
                 <a-button type="primary" shape="round" size="large" class="gt__ret" :disabled="!sel" @click="askReturn">Devolver</a-button>
@@ -187,6 +217,7 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
                         <a-menu>
                             <a-menu-item key="i" @click="instrOpen = true"><ReadOutlined /> Ver instrucciones</a-menu-item>
                             <a-menu-item key="c" @click="commentsOpen = true"><TeamOutlined /> Comentarios de la clase ({{ classCount }})</a-menu-item>
+                            <a-menu-item v-if="isExam && sel && (sel.submitted || sel.started_at)" key="r" @click="reopen()"><RedoOutlined /> Permitir otro intento</a-menu-item>
                             <a-menu-item v-if="curFile && sel?.submitted" key="d"><a :href="curFile.url + '?download=1'"><DownloadOutlined /> Descargar archivo</a></a-menu-item>
                         </a-menu>
                     </template>
@@ -218,6 +249,16 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
                 <!-- ===== Visor ===== -->
                 <section class="vw">
                     <div v-if="!sel" class="vw__empty"><UserOutlined /> Selecciona un alumno</div>
+                    <div v-else-if="isExam && sel.submitted" class="vw__exam">
+                        <div class="vw__eh">
+                            <b><FormOutlined /> Respuestas de {{ firstName(sel) }}</b>
+                            <span v-if="sel.duration"><FieldTimeOutlined /> {{ sel.duration }} min</span>
+                            <span class="vw__tot">{{ sel.draft ?? '—' }}/{{ assignment.max_score }}</span>
+                        </div>
+                        <p v-if="sel.pending_review" class="vw__pend">Hay preguntas abiertas por revisar: asigna sus puntos y pulsa <b>Devolver</b>.</p>
+                        <ExamSheet :key="sel.id" :questions="assignment.questions" :answers="sel.answers" :scores="sel.ans" mode="review" reveal gradable
+                            @update:scores="(v) => setAnswerScores(sel, v)" />
+                    </div>
                     <template v-else-if="sel.submitted && curFile">
                         <div class="vw__bar">
                             <span class="vw__name"><component :is="fIcon(curFile)[0]" :style="{ color: fIcon(curFile)[1] }" /> {{ curFile.name }}</span>
@@ -240,7 +281,7 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
                     </div>
                     <div v-else class="vw__none">
                         <InboxOutlined />
-                        <b>{{ sel.missing ? 'No entregó a tiempo' : 'Aún no entrega' }}</b>
+                        <b>{{ isExam ? (sel.started_at ? `Empezó el ${sel.started_at} y aún no envía` : sel.missing ? 'No contestó a tiempo' : 'Aún no contesta el examen') : sel.missing ? 'No entregó a tiempo' : 'Aún no entrega' }}</b>
                         <span>Puedes asignarle una calificación directa (p. ej. trabajo en clase o entregado en papel).</span>
                     </div>
                     <button v-if="!sideOpen" type="button" class="vw__open" title="Calificación y comentarios" @click="sideOpen = true"><DoubleLeftOutlined /></button>
@@ -270,6 +311,7 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
                             <a-input-number v-model:value="sel.draft" :min="0" :max="assignment.max_score" :controls="false" :bordered="false" />
                             <span class="gp__max">/{{ assignment.max_score }}</span>
                         </label>
+                        <small v-if="isExam" class="gp__hint">Es la suma de los puntos de cada pregunta; ajústalos en las respuestas o escribe la calificación directa.</small>
                         <small v-if="hasRubric" class="gp__hint">La rúbrica sugiere la calificación al elegir niveles; puedes escribirla o cambiarla directamente.</small>
                     </section>
 
@@ -311,6 +353,10 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
             <p v-if="assignment.description" class="ins__desc2">{{ assignment.description }}</p>
             <FileChips v-if="assignment.files?.length" :files="assignment.files" :title="assignment.title" subtitle="Material de la actividad" />
         </SgModal>
+        <SgModal v-model:open="summaryOpen" title="Resumen de respuestas" :subtitle="assignment.title" :icon="PieChartOutlined" color="linear-gradient(135deg, #7c4ddb, #1d7fc9)"
+            width="min(1000px, 96vw)" :footer="false">
+            <ExamSummary :summary="assignment.summary" :total="students.length" />
+        </SgModal>
         <SgModal v-model:open="rubricFull" title="Rúbrica" :subtitle="sel ? sel.list_name : ''" :icon="TableOutlined" color="linear-gradient(135deg, #1967d2, #7c4ddb)"
             width="min(1100px, 96vw)" :footer="false">
             <RubricView v-if="sel" :rubric="assignment.rubric" :scores="sel.rub" editable @update:scores="(v) => setRubric(sel, v)" />
@@ -344,6 +390,13 @@ const initials = (n) => n.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((x) =>
 .gt__ttl small { font-size: 12px; color: #5f6368; }
 .gt__sp { flex: 1; }
 .gt__state { font-size: 14px; font-weight: 500; margin-right: 6px; white-space: nowrap; }
+.gt__sum { margin-left: 10px; font-weight: 700; color: #5b3bb3 !important; border-color: #d9cdf5 !important; background: #f6f2ff !important; }
+.vw__exam { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 24px 30px; background: linear-gradient(180deg, #efe9fd, #f4f6fb 260px); color: #1f1b2e; display: flex; flex-direction: column; gap: 12px; }
+.vw__eh { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.vw__eh b { font-size: 16px; font-weight: 800; display: inline-flex; gap: 8px; align-items: center; color: #2d1f55; }
+.vw__eh span { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; font-weight: 700; color: #5b3bb3; background: #fff; padding: 4px 10px; border-radius: 99px; }
+.vw__eh .vw__tot { margin-left: auto; font-size: 18px; font-weight: 800; color: #fff; background: linear-gradient(135deg, #7c4ddb, #5b3bb3); padding: 6px 16px; }
+.vw__pend { margin: 0; padding: 10px 14px; border-radius: 12px; background: #fff4e3; color: #8a4b00; font-size: 13px; }
 .gt__ret { min-width: 110px; font-weight: 500; background: #0b57d0 !important; border: 0 !important; }
 .gt__ret:disabled { background: #e3e3e3 !important; color: #8e918f !important; }
 

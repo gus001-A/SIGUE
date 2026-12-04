@@ -11,7 +11,9 @@ import { Link, router, useForm } from '@inertiajs/vue3';
 import {
     FileTextOutlined, ProjectOutlined, ExperimentOutlined, LinkOutlined, PlayCircleFilled, FilePdfFilled, FileImageFilled, FileWordFilled,
     FileExcelFilled, FileFilled, PlusOutlined, UserOutlined, ArrowLeftOutlined, MessageOutlined, CloseOutlined,
+    FormOutlined, OrderedListOutlined, TrophyOutlined, FieldTimeOutlined, RightOutlined,
 } from '@ant-design/icons-vue';
+import { examState } from '@/lib/exam';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import RubricView from '@/Components/Classroom/RubricView.vue';
 import CommentThread from '@/Components/Classroom/CommentThread.vue';
@@ -21,8 +23,9 @@ import { num } from '@/lib/format';
 
 const props = defineProps({ student: Object, children: Array, isGuardian: Boolean, item: Object, classId: Number, canSubmit: Boolean });
 
-const ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined };
+const ICON = { tarea: FileTextOutlined, proyecto: ProjectOutlined, actividad: ExperimentOutlined, examen: FormOutlined };
 const MAX = 5;
+const exam = computed(() => (props.item.exam ? examState(props.item, props.canSubmit) : null));
 const sub = computed(() => props.item.submission);
 const submitted = computed(() => !!sub.value?.submitted_at);
 const graded = computed(() => sub.value?.score != null);
@@ -32,7 +35,7 @@ const status = computed(() => {
     return props.item.overdue ? { t: 'Falta entregar', c: '#d93025' } : { t: 'Asignado', c: '#188038' };
 });
 /** Se puede modificar si aún no entrega, o si ya fue calificada (se vuelve a enviar). */
-const editable = computed(() => props.canSubmit && (!submitted.value || graded.value));
+const editable = computed(() => props.canSubmit && !props.item.closed && (!submitted.value || graded.value));
 
 // ---- Archivos: los guardados (con X para quitar) y los nuevos por subir ----
 const form = useForm({ content: sub.value?.content ?? '', files: [], remove_files: [] });
@@ -136,7 +139,17 @@ const privTitle = computed(() => (priv.value.length ? `${priv.value.length} come
 
                 <!-- Tu trabajo y comentarios privados -->
                 <aside class="tp__side">
-                    <section class="tw">
+                    <section v-if="exam" class="tw tx">
+                        <div class="tw__h"><b>Tu examen</b><span :style="{ color: exam.c }">{{ exam.t }}</span></div>
+                        <ul class="tx__info">
+                            <li><OrderedListOutlined /> {{ item.exam.questions }} pregunta{{ item.exam.questions === 1 ? '' : 's' }}</li>
+                            <li><TrophyOutlined /> {{ num(item.exam.points) }} puntos</li>
+                            <li v-if="item.exam.time_limit"><FieldTimeOutlined /> {{ item.exam.time_limit }} minutos para contestar</li>
+                        </ul>
+                        <Link :href="route('portal.examen', item.id)" class="tx__go"><FormOutlined /> {{ exam.btn }} <RightOutlined /></Link>
+                        <p v-if="canSubmit && !item.exam.submitted" class="tw__note">Solo tienes un intento. Tus respuestas se guardan mientras contestas.</p>
+                    </section>
+                    <section v-else class="tw">
                         <div class="tw__h"><b>Tu trabajo</b><span :style="{ color: status.c }">{{ status.t }}</span></div>
 
                         <p v-if="sub?.content" class="tw__text">{{ sub.content }}</p>
@@ -166,8 +179,9 @@ const privTitle = computed(() => (priv.value.length ? `${priv.value.length} come
                                     {{ graded ? 'Volver a enviar' : hasWork ? 'Entregar' : 'Marcar como completado' }}
                                 </a-button>
                             </template>
-                            <a-button v-else block size="large" class="tw__ghost" @click="unsubmit">Anular la entrega</a-button>
-                            <p v-if="item.overdue && !submitted" class="tw__note">La fecha límite ya pasó: tu trabajo se marcará como entregado con retraso.</p>
+                            <a-button v-else-if="!item.closed" block size="large" class="tw__ghost" @click="unsubmit">Anular la entrega</a-button>
+                            <p v-if="item.closed" class="tw__note tw__closed">La fecha límite ya pasó y tu docente no acepta trabajos fuera de tiempo: ya no se puede subir nada.</p>
+                            <p v-else-if="item.overdue && !submitted" class="tw__note">La fecha límite ya pasó: tu trabajo se marcará como entregado con retraso.</p>
                         </template>
                         <p v-else class="tw__note">Vista de consulta para el tutor.</p>
                     </section>
@@ -201,6 +215,16 @@ const privTitle = computed(() => (priv.value.length ? `${priv.value.length} come
 .tp__ic.is-tarea { background: #e8f0fe; color: #1967d2; }
 .tp__ic.is-proyecto { background: #f3e8fd; color: #7c4ddb; }
 .tp__ic.is-actividad { background: #e6f4ea; color: #188038; }
+.tp__ic.is-examen { background: linear-gradient(135deg, #7c4ddb, #1d7fc9); color: #fff; }
+.tx { background: linear-gradient(160deg, #f3edff, #eef4fc); border: 1px solid #e0d6fa; }
+.tx__info { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tx__info li { display: flex; gap: 10px; align-items: center; font-size: 13.5px; font-weight: 600; color: #3c3650; }
+.tx__info .anticon { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; color: #fff; background: #7c4ddb; font-size: 14px; }
+.tx__info li:nth-child(2) .anticon { background: #f39200; }
+.tx__info li:nth-child(3) .anticon { background: #2e9b43; }
+.tx__go { display: flex; align-items: center; justify-content: center; gap: 10px; height: 48px; border-radius: 99px; color: #fff !important; font-weight: 800; font-size: 14.5px;
+    background: linear-gradient(135deg, #7c4ddb, #5b3bb3); box-shadow: 0 12px 22px -12px rgba(124, 77, 219, .95); margin-top: 4px; transition: transform .15s; }
+.tx__go:hover { transform: translateY(-2px); }
 .tp__ht { min-width: 0; }
 .tp__ht h1 { margin: 0; font-size: 32px; font-weight: 400; color: #1f1f1f; line-height: 1.25; }
 .tp__ht p { margin: 8px 0 0; font-size: 14px; color: #3c4043; }
@@ -241,4 +265,5 @@ const privTitle = computed(() => (priv.value.length ? `${priv.value.length} come
 .tw__thread :deep(.ct__head) { display: none; }
 .tw__foot { margin: 0; font-size: 12px; color: #444746; }
 @media (max-width: 900px) { .tp__grid { grid-template-columns: 1fr; padding: 16px; } .tp__side { position: static; } .tp__ht h1 { font-size: 24px; } }
+.tw__closed { color: #c81e24 !important; font-weight: 600; }
 </style>

@@ -18,6 +18,11 @@ class LoginPageController extends Controller
         ['docente@demo.sigue.mx', 'docente', 'Docente'],
         ['tutor@demo.sigue.mx', 'tutor', 'Padre o tutor'],
         ['alumno@demo.sigue.mx', 'alumno', 'Alumno'],
+        // Primaria (1° A): el docente del grupo da todas las materias
+        ['docente5@demo.sigue.mx', 'docente', 'Docente de primaria'],
+        ['tutor.primaria@demo.sigue.mx', 'tutor', 'Tutor de primaria'],
+        ['alumno.primaria@demo.sigue.mx', 'alumno', 'Alumno de primaria'],
+        ['depurador@sigue.mx', 'depurador', 'Depurador del banco'],
     ];
 
     public function __invoke()

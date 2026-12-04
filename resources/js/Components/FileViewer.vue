@@ -1,9 +1,9 @@
 <script setup>
-/** Modal global para previsualizar imágenes y PDF sin salir del sistema. Se abre con openFile() de '@/lib/viewer'. */
+/** Modal global para previsualizar imágenes, PDF y videos sin salir del sistema. Se abre con openFile() de '@/lib/viewer'. */
 import { computed, ref, watch } from 'vue';
 import {
     EyeOutlined, DownloadOutlined, ExportOutlined, FileImageOutlined, FilePdfOutlined, FileUnknownOutlined,
-    ZoomInOutlined, ZoomOutOutlined, LoadingOutlined,
+    ZoomInOutlined, ZoomOutOutlined, LoadingOutlined, PlayCircleOutlined,
 } from '@ant-design/icons-vue';
 import { viewer, closeFile, fileKind } from '@/lib/viewer';
 
@@ -12,10 +12,11 @@ const zoom = ref(1);
 const loading = ref(true);
 watch(() => [viewer.open, viewer.url], () => { zoom.value = 1; loading.value = true; });
 
-const ICON = { image: FileImageOutlined, pdf: FilePdfOutlined, other: FileUnknownOutlined };
+const ICON = { image: FileImageOutlined, pdf: FilePdfOutlined, video: PlayCircleOutlined, other: FileUnknownOutlined };
 const COLOR = {
     image: 'linear-gradient(135deg, #1d7fc9, #14a39a)',
     pdf: 'linear-gradient(135deg, #e3262b, #f39200)',
+    video: 'linear-gradient(135deg, #7c4ddb, #1d7fc9)',
     other: 'linear-gradient(135deg, #64748b, #0b2f55)',
 };
 </script>
@@ -48,6 +49,7 @@ const COLOR = {
                     <img :src="viewer.url" :alt="viewer.title" :style="{ transform: `scale(${zoom})` }" @load="loading = false" @error="loading = false" />
                 </div>
                 <iframe v-else-if="kind === 'pdf'" :src="viewer.url" :title="viewer.title" @load="loading = false" />
+                <video v-else-if="kind === 'video'" :src="viewer.url" class="fv__video" controls autoplay playsinline @loadeddata="loading = false" @error="loading = false" />
                 <div v-else class="fv__other">
                     <FileUnknownOutlined />
                     <b>Este tipo de archivo no se puede previsualizar</b>
@@ -74,4 +76,5 @@ const COLOR = {
 .fv__other { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #64748b; text-align: center; padding: 20px; }
 .fv__other .anticon { font-size: 44px; color: #94a3b8; }
 .fv__other b { color: #0b2f55; }
+.fv__video { width: 100%; height: 100%; max-height: 72vh; background: #000; display: block; }
 </style>

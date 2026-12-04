@@ -90,7 +90,7 @@ class Catalogs
                 'order' => ['name', 'asc'], 'search' => ['name', 'code'],
                 'fields' => [
                     ['name', 'Nombre', 'text', 'required|string|max:150'],
-                    ['code', 'Clave', 'text', 'nullable|string|max:30'],
+                    // La clave la genera el sistema (Subject::makeCode)
                     ['grade_id', 'Grado', 'select', 'nullable|exists:grades,id', ['source' => 'grades']],
                     ['hours_per_week', 'Horas por semana', 'number', 'nullable|integer|min:0|max:60'],
                 ],

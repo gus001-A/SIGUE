@@ -14,7 +14,7 @@ class SettingsController extends Controller
 {
     public const NOTIFY = [
         'falta' => 'Faltas', 'retardo' => 'Retardos', 'tarea' => 'Nuevas tareas', 'calificacion' => 'Calificaciones publicadas',
-        'incidencia' => 'Incidencias', 'adeudo' => 'Adeudos', 'documento' => 'Revisión de documentos',
+        'incidencia' => 'Incidencias', 'anotacion' => 'Anotaciones del docente', 'adeudo' => 'Adeudos', 'documento' => 'Revisión de documentos',
     ];
 
     public function edit()

@@ -19,7 +19,7 @@ class Notification extends Model
         'calificacion' => ['Calificación', 'green'], 'incidencia' => ['Incidencia', 'pink'],
         'reunion' => ['Reunión', 'violet'], 'evento' => ['Evento', 'indigo'], 'adeudo' => ['Adeudo', 'amber'],
         'comunicado' => ['Comunicado', 'indigo'], 'mensaje' => ['Mensaje', 'violet'], 'documento' => ['Documento', 'slate'],
-        'entrega' => ['Entrega', 'green'], 'info' => ['Aviso', 'slate'],
+        'entrega' => ['Entrega', 'green'], 'anotacion' => ['Anotación', 'indigo'], 'info' => ['Aviso', 'slate'],
     ];
 
     public function user() { return $this->belongsTo(User::class); }

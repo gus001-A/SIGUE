@@ -29,6 +29,12 @@ class FileController extends Controller
         return $this->serve($student->photo_path, 'foto');
     }
 
+    /** Foto del docente: la ven los usuarios de su institución (la búsqueda del modelo ya filtra por institución). */
+    public function teacherPhoto(Request $request, \App\Models\Teacher $teacher)
+    {
+        return $this->serve($teacher->photo_path, 'foto');
+    }
+
     public function document(Request $request, Document $document)
     {
         $user = $request->user();
@@ -66,6 +72,18 @@ class FileController extends Controller
         return $this->serve($f['path'], $f['name'], $request->boolean('download'));
     }
 
+    /** Archivo que el alumno subió como respuesta a una pregunta de examen. */
+    public function exam(Request $request, Submission $submission, string $question, int $index)
+    {
+        $user = $request->user();
+        abort_unless(Access::isOwnOrChild($user, $submission->student_id)
+            || Access::canManageClass($user, $submission->assignment->groupSubject), 403);
+        $f = array_values(($submission->answers ?? [])[$question] ?? [])[$index] ?? abort(404);
+        abort_unless(is_array($f) && ! empty($f['path']), 404);
+
+        return $this->serve($f['path'], $f['name'] ?? 'archivo', $request->boolean('download'));
+    }
+
     /** Evidencia de una incidencia: personal con acceso a incidencias, su docente o el propio alumno/tutor. */
     public function incident(Request $request, Incident $incident)
     {
@@ -83,6 +101,8 @@ class FileController extends Controller
 
         return $download
             ? Storage::disk('local')->download($path, $name ?? basename($path))
-            : Storage::disk('local')->response($path, $name ?? basename($path));
+            // En línea con soporte de rangos (los videos se pueden adelantar en la vista previa)
+            : response()->file(Storage::disk('local')->path($path))->setContentDisposition('inline',
+                str_replace(['/', chr(92)], '_', $name ?? basename($path)), preg_replace('/[^A-Za-z0-9._ -]/', '_', \Illuminate\Support\Str::ascii($name ?? basename($path))) ?: 'archivo');
     }
 }

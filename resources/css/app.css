@@ -36,7 +36,7 @@ html {
 }
 
 body {
-    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
     background: var(--sg-bg);
     color: var(--sg-ink);
     -webkit-font-smoothing: antialiased;

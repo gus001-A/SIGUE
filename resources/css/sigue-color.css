@@ -1,0 +1,159 @@
+/* ==========================================================================
+   SIGUE · Capa de color de la versión web.
+   Cada página toma el color de su opción del menú (--acc, lo pone AppLayout)
+   y lo aplica al encabezado, tablas, pestañas y paginación.
+   ========================================================================== */
+:root {
+    --acc: #1d7fc9;
+    --acc-ink: color-mix(in srgb, var(--acc) 70%, #0b1f3a);
+    --acc-soft: color-mix(in srgb, var(--acc) 9%, #fff);
+    --acc-line: color-mix(in srgb, var(--acc) 22%, #fff);
+}
+.sg-app {
+    --acc-ink: color-mix(in srgb, var(--acc) 70%, #0b1f3a);
+    --acc-soft: color-mix(in srgb, var(--acc) 9%, #fff);
+    --acc-line: color-mix(in srgb, var(--acc) 22%, #fff);
+}
+
+/* ---------- Encabezado de página ---------- */
+.sg-pagehead {
+    position: relative;
+    overflow: hidden;
+    padding: 14px 18px;
+    border-radius: 18px;
+    background: linear-gradient(115deg, color-mix(in srgb, var(--acc) 14%, #fff) 0%, #fff 58%);
+    border: 1px solid var(--acc-line);
+    box-shadow: 0 12px 26px -20px color-mix(in srgb, var(--acc) 80%, transparent);
+    isolation: isolate;
+}
+.sg-pagehead::before,
+.sg-pagehead::after { content: ''; position: absolute; border-radius: 50%; z-index: -1; pointer-events: none; }
+.sg-pagehead::before { width: 180px; height: 180px; right: -50px; top: -110px; background: color-mix(in srgb, var(--acc) 12%, transparent); }
+.sg-pagehead::after { width: 90px; height: 90px; right: 150px; bottom: -64px; border: 14px solid color-mix(in srgb, var(--acc) 8%, transparent); }
+.sg-pagehead__icon {
+    background: linear-gradient(135deg, var(--acc), color-mix(in srgb, var(--acc) 62%, #0b1f3a)) !important;
+    box-shadow: 0 10px 20px -10px color-mix(in srgb, var(--acc) 90%, transparent) !important;
+}
+.sg-pagehead__txt::before { background: linear-gradient(180deg, var(--acc), color-mix(in srgb, var(--acc) 40%, #f39200)) !important; }
+.sg-pagehead__icon + .sg-pagehead__txt { padding-left: 0; }
+.sg-pagehead__icon + .sg-pagehead__txt::before { display: none; }
+.sg-pagehead__title { color: var(--acc-ink) !important; }
+.sg-pagehead__sub { color: #52627a; font-weight: 500; }
+.sg-pagehead__back { color: var(--acc) !important; background: #fff !important; box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--acc) 60%, transparent); }
+
+/* Encabezado con <a-page-header> */
+.ant-page-header-back-button { background: var(--acc-soft) !important; color: var(--acc) !important; }
+
+/* ---------- Indicadores (KPI) ---------- */
+.sg-kpi {
+    background: linear-gradient(135deg, color-mix(in srgb, var(--k) 13%, #fff) 0%, #fff 75%);
+    border-color: color-mix(in srgb, var(--k) 20%, #fff);
+    box-shadow: 0 8px 20px -16px color-mix(in srgb, var(--k) 80%, transparent);
+}
+.sg-kpi__ic { background: linear-gradient(135deg, color-mix(in srgb, var(--k) 80%, #fff), var(--k) 55%, color-mix(in srgb, var(--k) 75%, #0b1f3a)); }
+.sg-kpi__txt b { color: color-mix(in srgb, var(--k) 55%, #0b1f3a); }
+.sg-kpi__txt small { color: color-mix(in srgb, var(--k) 45%, #475569); }
+
+.sg-stat { background: linear-gradient(135deg, #fff 55%, #f6f9fd); }
+.sg-stat--indigo { background: linear-gradient(135deg, #eaf4fc, #fff 70%); }
+.sg-stat--violet { background: linear-gradient(135deg, #e3f6f4, #fff 70%); }
+.sg-stat--green { background: linear-gradient(135deg, #e7f5ea, #fff 70%); }
+.sg-stat--pink { background: linear-gradient(135deg, #f1ebf7, #fff 70%); }
+.sg-stat--amber { background: linear-gradient(135deg, #fff2df, #fff 70%); }
+.sg-stat--red { background: linear-gradient(135deg, #fdeaea, #fff 70%); }
+
+/* ---------- Tablas ---------- */
+.ant-table-thead > tr > th,
+.sg-table .ant-table-thead > tr > th {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 11%, #fff), color-mix(in srgb, var(--acc) 6%, #fff)) !important;
+    color: var(--acc-ink) !important;
+    border-bottom: 2px solid color-mix(in srgb, var(--acc) 28%, #fff) !important;
+}
+.ant-table-thead > tr > th.ant-table-column-sort { background: color-mix(in srgb, var(--acc) 15%, #fff) !important; }
+.sg-th .anticon,
+.sg-table .sg-th .anticon { color: var(--acc) !important; opacity: 1; }
+.ant-table-tbody > tr.ant-table-row:hover > td,
+.sg-table .ant-table-tbody > tr.ant-table-row:hover > td { background: color-mix(in srgb, var(--acc) 5%, #fff) !important; }
+.sg-table .ant-table-tbody > tr.ant-table-row:hover > td:first-child::before {
+    display: block; content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--acc);
+}
+.sg-fsum > td,
+.filtered-table .ant-table-summary > tr > td { background: color-mix(in srgb, var(--acc) 6%, #fff) !important; border-top-color: var(--acc-line) !important; }
+.sg-table__foot b { background: var(--acc-soft); color: var(--acc-ink); }
+.ant-table { border-color: var(--acc-line) !important; }
+
+/* Etiquetas de estado: pastillas suaves de color */
+.sg-table .ant-tag { --tc: #64748b; background: color-mix(in srgb, var(--tc) 11%, #fff) !important; border-color: color-mix(in srgb, var(--tc) 22%, #fff) !important;
+    color: color-mix(in srgb, var(--tc) 72%, #0b1f3a) !important; border-radius: 99px !important; }
+.sg-table .ant-tag::before { background: var(--tc) !important; }
+.ant-tag-green, .ant-tag-success { --tc: #2e9b43; }
+.ant-tag-red, .ant-tag-error, .ant-tag-volcano { --tc: #e3262b; }
+.ant-tag-orange, .ant-tag-gold, .ant-tag-warning { --tc: #f39200; }
+.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue { --tc: #1d7fc9; }
+.ant-tag-purple { --tc: #7c4ddb; }
+.ant-tag-cyan { --tc: #14a39a; }
+.ant-tag-magenta, .ant-tag-pink { --tc: #e0457b; }
+
+/* ---------- Tarjetas ---------- */
+.sg-app .ant-card:has(> .ant-card-head) { border-top: 3px solid var(--acc) !important; }
+.sg-app .ant-card-head { background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 5%, #fff), #fff); }
+.sg-app .ant-card-head-title { color: var(--acc-ink); font-weight: 750; }
+.ant-card.sg-fill:has(> .ant-card-body > .sg-table:only-child) { border-top: 0 !important; }
+
+/* ---------- Pestañas, segmentados y paginación ---------- */
+.sg-app .ant-tabs-ink-bar { background: var(--acc) !important; height: 3px !important; border-radius: 3px 3px 0 0; }
+.sg-app .ant-tabs-tab:hover, .sg-app .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--acc) !important; }
+.sg-app .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { font-weight: 700; }
+.sg-app .ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active { background: var(--acc-soft) !important; border-color: var(--acc-line) !important; }
+.sg-app .ant-segmented { background: var(--acc-soft); }
+.sg-app .ant-segmented-item-selected { color: var(--acc-ink); font-weight: 700; box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--acc) 70%, transparent); }
+.ant-pagination .ant-pagination-item-active { background: var(--acc) !important; border-color: var(--acc) !important; }
+.ant-pagination .ant-pagination-item-active a { color: #fff !important; font-weight: 700; }
+
+/* ---------- Botones ---------- */
+.ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):not(.ant-btn-background-ghost) {
+    background: linear-gradient(135deg, #2490d6 0%, #1d7fc9 45%, #0f5a99 100%);
+    border: 0;
+    box-shadow: 0 8px 18px -10px rgba(29, 127, 201, .85);
+}
+.ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):not(.ant-btn-background-ghost):hover {
+    background: linear-gradient(135deg, #3aa0e2 0%, #2490d6 45%, #1d7fc9 100%);
+    box-shadow: 0 10px 22px -10px rgba(29, 127, 201, .95);
+}
+.ant-btn-primary.ant-btn-dangerous:not(:disabled) { background: linear-gradient(135deg, #ef5257, #c81e24); border: 0; }
+
+/* ---------- Modales ---------- */
+.ant-modal .ant-modal-content { overflow: hidden; }
+.ant-modal .ant-modal-content::before {
+    content: ''; position: absolute; inset: 0 0 auto 0; height: 4px;
+    background: linear-gradient(90deg, #1d7fc9, #12a4a0, #2e9b43, #f39200, #e0457b, #7c4ddb);
+}
+.ant-modal .ant-modal-title { font-weight: 800; color: #0b2f55; }
+
+/* ---------- Alertas ---------- */
+.sg-app .ant-alert { border-radius: 14px; border-width: 0 0 0 4px; }
+.sg-app .ant-alert-info { border-left-color: #1d7fc9; background: #eaf4fc; }
+.sg-app .ant-alert-success { border-left-color: #2e9b43; background: #e7f5ea; }
+.sg-app .ant-alert-warning { border-left-color: #f39200; background: #fff4e3; }
+.sg-app .ant-alert-error { border-left-color: #e3262b; background: #fdeaea; }
+
+/* ---------- Conteos ---------- */
+.count-pill { background: var(--acc-soft); color: var(--acc-ink); }
+
+/* ---------- Tablas neutras: todas iguales; solo el encabezado lleva el color de la sección ---------- */
+.ant-table,
+.sg-table .ant-table { background: #fff !important; border: 1px solid #e5e9f0 !important; box-shadow: 0 1px 3px rgba(15, 23, 42, .05) !important; }
+.ant-table-tbody > tr > td,
+.sg-table .ant-table-tbody > tr > td { background: #fff; border-bottom: 1px solid #eef1f5 !important; }
+.ant-table-tbody > tr:nth-child(even) > td,
+.sg-table .ant-table-tbody > tr:nth-child(even) > td { background: #fff; }
+.ant-table-tbody > tr.ant-table-row:hover > td,
+.sg-table .ant-table-tbody > tr.ant-table-row:hover > td { background: #f6f8fa !important; }
+.ant-table-tbody > tr.ant-table-row:hover > td:first-child::before,
+.sg-table .ant-table-tbody > tr.ant-table-row:hover > td:first-child::before { background: #cbd5e1 !important; }
+.ant-table-tbody > tr.ant-table-row-selected > td { background: #f6f8fa !important; }
+.sg-fsum > td,
+.filtered-table .ant-table-summary > tr > td,
+.filtered-table tfoot.ant-table-summary > tr > td { background: #f8fafc !important; border-top: 1px solid #e5e9f0 !important; }
+.sg-table__foot b { background: #f1f5f9 !important; color: #475569 !important; }
+.ant-table-placeholder > td, .ant-table-tbody > tr.ant-table-placeholder:hover > td { background: #fff !important; }

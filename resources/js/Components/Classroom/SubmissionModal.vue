@@ -12,6 +12,7 @@ import CommentThread from '@/Components/Classroom/CommentThread.vue';
 import { openFile, fileKind } from '@/lib/viewer';
 import { message } from '@/lib/notify';
 import { FileTextOutlined } from '@ant-design/icons-vue';
+import ExamSheet from '@/Components/Classroom/ExamSheet.vue';
 
 const props = defineProps({
     open: Boolean,
@@ -28,6 +29,8 @@ const note = ref('');
 const rub = ref([]);
 const fileIdx = ref(0);
 const saving = ref(false);
+const ans = ref({});
+function setAns(v) { ans.value = v; draft.value = Math.round(Object.values(v).reduce((t, x) => t + (Number(x) || 0), 0) * 100) / 100; }
 
 async function load() {
     if (!props.open || !props.assignmentId || !props.studentId) return;
@@ -35,7 +38,8 @@ async function load() {
     try {
         const { data: d } = await axios.get(route('docente.actividades.entrega', [props.assignmentId, props.studentId]));
         data.value = d;
-        draft.value = d.work.score;
+        draft.value = d.work.score ?? (d.work.submitted && d.work.auto_total != null ? d.work.auto_total : null);
+        ans.value = { ...(d.work.answer_scores ?? {}) };
         note.value = d.work.feedback ?? '';
         rub.value = [...(d.work.rubric_scores ?? [])];
         fileIdx.value = 0;
@@ -67,7 +71,8 @@ async function save(returnIt) {
     saving.value = true;
     try {
         const body = { student_id: props.studentId, score: draft.value ?? null, ...(returnIt ? { status: 'devuelta' } : {}),
-            ...(hasRubric.value ? { rubric_scores: a.value.rubric.map((_, i) => rub.value[i] ?? null) } : {}) };
+            ...(hasRubric.value ? { rubric_scores: a.value.rubric.map((_, i) => rub.value[i] ?? null) } : {}),
+            ...(data.value?.questions && w.value.submitted ? { answer_scores: ans.value } : {}) };
         const { data: r } = await axios.post(route('docente.actividades.calificar', props.assignmentId), body, { headers: { Accept: 'application/json' } });
         w.value.score = r.score; w.value.status = r.status;
         emit('saved', { assignmentId: props.assignmentId, studentId: props.studentId, score: r.score, status: r.status });
@@ -93,6 +98,9 @@ async function save(returnIt) {
                             <a-button size="small" :disabled="pos < 0 || pos >= studentIds.length - 1" @click="emit('navigate', studentIds[pos + 1])"><RightOutlined /></a-button>
                         </span>
                     </div>
+                    <div v-if="data.questions && w.submitted" class="sm__exam">
+                        <ExamSheet :questions="data.questions" :answers="w.answers" :scores="ans" mode="review" reveal gradable @update:scores="setAns" />
+                    </div>
                     <p v-if="w.content" class="sm__text">{{ w.content }}</p>
                     <template v-if="w.files.length">
                         <div class="sm__tabs">
@@ -105,7 +113,7 @@ async function save(returnIt) {
                             <div v-else class="sm__other"><FileUnknownOutlined /><span>Este archivo no se puede previsualizar.</span><a :href="cur.url + '?download=1'">Descargar</a></div>
                         </div>
                     </template>
-                    <div v-if="!w.content && !w.files.length" class="sm__none">
+                    <div v-if="!w.content && !w.files.length && !(data.questions && w.submitted)" class="sm__none">
                         <InboxOutlined />
                         <b>{{ w.submitted ? 'Entregó sin texto ni archivos' : 'Aún no hay entrega' }}</b>
                         <span v-if="!w.submitted">Puedes calificar de forma directa (por ejemplo, un trabajo entregado en papel).</span>
@@ -168,4 +176,5 @@ async function save(returnIt) {
 .sm__actions { display: flex; gap: 8px; justify-content: flex-end; }
 .sm__private { padding-top: 12px; border-top: 1px solid #e8edf3; }
 @media (max-width: 960px) { .sm { grid-template-columns: 1fr; } .sm__side { padding-left: 0; border-left: 0; } }
+.sm__exam { max-height: 62vh; overflow-y: auto; padding: 14px; border-radius: 14px; background: linear-gradient(180deg, #efe9fd, #f4f6fb 220px); }
 </style>

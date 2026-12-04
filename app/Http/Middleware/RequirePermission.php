@@ -23,6 +23,11 @@ class RequirePermission
         if (in_array('tenant', $list, true)) {
             $list = array_values(array_diff($list, ['tenant']));
             if (! Tenant::id()) {
+                // Cuentas globales que no son superadministrador (depurador del banco): sin acceso a instituciones.
+                if (! $user->isSuperAdmin()) {
+                    return redirect()->route($user->homeRoute())
+                        ->with('warning', 'Tu cuenta no tiene acceso a instituciones ni planteles.');
+                }
                 return redirect()->route('superadmin.instituciones.index')
                     ->with('warning', 'Selecciona una institución para continuar.');
             }

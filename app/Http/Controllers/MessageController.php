@@ -25,12 +25,15 @@ class MessageController extends Controller
     {
         $user = $request->user();
 
-        return Inertia::render('Mensajes/Index', [
+        // La app (/app/mensajes) usa la misma información con una vista tipo app móvil
+        return Inertia::render($request->routeIs('app.*') ? 'App/Mensajes' : 'Mensajes/Index', [
             'me' => $user->id,
             'open' => $request->integer('conversacion') ?: null,
+            'to' => $request->integer('para') ?: null, // ?para=ID: abre "Nuevo mensaje" con esa persona ya elegida
             'recipients' => $this->recipients($user),
             'students' => $this->contextStudents($user),
             'kinds' => collect(Message::KINDS)->map(fn ($l, $v) => ['value' => $v, 'label' => $l])->values(),
+            'teacherApp' => $user->hasPermission('docencia.usar') && ! $user->student && ! $user->guardian,
         ]);
     }
 
@@ -40,9 +43,12 @@ class MessageController extends Controller
         $user = $request->user();
         $search = trim((string) $request->query('buscar', ''));
 
+        // El tutor también ve (solo lectura) las conversaciones de sus hijos
+        $kids = $this->childUserIds($user);
         $threads = Message::with(['sender:id,name,paternal_surname,maternal_surname', 'recipient:id,name,paternal_surname,maternal_surname', 'student:id,name,paternal_surname'])
             ->whereNull('parent_id')
-            ->where(fn ($w) => $w->where('sender_id', $user->id)->orWhere('recipient_id', $user->id))
+            ->where(fn ($w) => $w->where('sender_id', $user->id)->orWhere('recipient_id', $user->id)
+                ->when($kids, fn ($k) => $k->orWhereIn('sender_id', $kids)->orWhereIn('recipient_id', $kids)))
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w->where('subject', 'like', "%{$search}%")
                 ->orWhereHas('sender', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('paternal_surname', 'like', "%{$search}%"))
                 ->orWhereHas('recipient', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('paternal_surname', 'like', "%{$search}%"))))
@@ -57,11 +63,13 @@ class MessageController extends Controller
 
         return response()->json([
             'conversations' => $threads->map(function ($t) use ($user, $last, $unread) {
+                $watch = $t->sender_id !== $user->id && $t->recipient_id !== $user->id; // conversación de un hijo
                 $other = $t->sender_id === $user->id ? $t->recipient : $t->sender;
                 $lm = $last[$t->id] ?? $t;
+                $name = $watch ? $t->sender?->full_name . ' ↔ ' . $t->recipient?->full_name : $other?->full_name;
                 return [
                     'id' => $t->id, 'subject' => $t->subject, 'kind' => $t->kind, 'kind_label' => Message::KINDS[$t->kind] ?? 'Mensaje',
-                    'other' => $other?->full_name, 'other_initials' => $this->initials($other?->full_name),
+                    'other' => $name, 'other_initials' => $this->initials($watch ? $t->sender?->full_name : $other?->full_name), 'watch' => $watch,
                     'student' => $t->student?->full_name,
                     'last' => mb_strimwidth($lm->body, 0, 90, '…'), 'last_mine' => $lm->sender_id === $user->id,
                     'last_at' => $lm->created_at?->toIso8601String(), 'unread' => (int) ($unread[$t->id] ?? 0),
@@ -79,10 +87,12 @@ class MessageController extends Controller
     {
         $user = $request->user();
         $thread = $message->parent_id ? $message->parent : $message;
-        $this->authorizeThread($thread, $user->id);
+        $kids = $this->childUserIds($user);
+        $watch = $thread->sender_id !== $user->id && $thread->recipient_id !== $user->id;
+        abort_unless(! $watch || in_array($thread->sender_id, $kids, true) || in_array($thread->recipient_id, $kids, true), 403);
         $since = $request->integer('desde');
 
-        if ($request->boolean('leer', true)) {
+        if (! $watch && $request->boolean('leer', true)) {
             Message::where(fn ($w) => $w->whereKey($thread->id)->orWhere('parent_id', $thread->id))
                 ->where('recipient_id', $user->id)->whereNull('read_at')->update(['read_at' => now()]);
         }
@@ -104,9 +114,11 @@ class MessageController extends Controller
             'thread' => [
                 'id' => $thread->id, 'subject' => $thread->subject, 'kind' => $thread->kind, 'kind_label' => Message::KINDS[$thread->kind] ?? 'Mensaje',
                 'meeting_at' => $thread->meeting_at?->format('d/m/Y H:i'), 'student' => $thread->student?->full_name,
-                'other' => $other?->full_name, 'other_initials' => $this->initials($other?->full_name),
+                'other' => $watch ? $thread->sender?->full_name . ' ↔ ' . $thread->recipient?->full_name : $other?->full_name,
+                'other_initials' => $this->initials($watch ? $thread->sender?->full_name : $other?->full_name),
+                'readonly' => $watch, // el tutor solo consulta las conversaciones de su hijo
             ],
-            'items' => $items->map(fn ($m) => $this->bubble($m, $user->id))->values(),
+            'items' => $items->map(fn ($m) => $this->bubble($m, $watch ? (int) collect($kids)->first(fn ($k) => in_array($k, [$thread->sender_id, $thread->recipient_id], true)) : $user->id))->values(),
             'seen_up_to' => $seenUpTo,
             'typing' => $typing && now()->diffInSeconds($typing, true) < 6 ? ($other?->name ?? 'La otra persona') : null,
         ]);
@@ -200,7 +212,8 @@ class MessageController extends Controller
      * Destinatarios permitidos según el perfil:
      * - personal administrativo: cualquier usuario de la institución;
      * - docentes: personal administrativo y tutores/alumnos de sus grupos;
-     * - tutores y alumnos: docentes de sus clases y personal administrativo.
+     * - tutores: docentes de las clases de sus hijos y personal administrativo;
+     * - alumnos: SOLO los docentes que les dan clase.
      */
     private function recipients(User $user): array
     {
@@ -216,7 +229,9 @@ class MessageController extends Controller
                 $ids = $ids->diff($other(Student::class)->merge($other(\App\Models\Guardian::class))->merge($other(\App\Models\Teacher::class)));
             }
         } else {
-            $ids = collect($staff);
+            // El alumno solo escribe a sus docentes; los demás perfiles también al personal administrativo.
+            $soloAlumno = $user->hasPermission('portal.alumno') && ! $user->guardian && ! $user->hasPermission('docencia.usar');
+            $ids = $soloAlumno ? collect() : collect($staff);
             $studentIds = $this->contextStudentIds($user);
 
             if ($user->hasPermission('docencia.usar') && $user->teacher) {
@@ -227,8 +242,10 @@ class MessageController extends Controller
             if ($studentIds) {
                 $groupIds = \App\Models\Enrollment::whereIn('student_id', $studentIds)->where('status', 'autorizada')->pluck('group_id');
                 $teacherUsers = GroupSubject::whereIn('group_id', $groupIds)->with('teacher:id,user_id')->get()->pluck('teacher.user_id');
-                $tutorTeachers = Group::whereIn('id', $groupIds)->with('tutor:id,user_id')->get()->pluck('tutor.user_id');
-                $ids = $ids->merge($teacherUsers)->merge($tutorTeachers);
+                $ids = $ids->merge($teacherUsers);
+                if (! $soloAlumno) {
+                    $ids = $ids->merge(Group::whereIn('id', $groupIds)->with('tutor:id,user_id')->get()->pluck('tutor.user_id'));
+                }
             }
         }
 
@@ -236,6 +253,15 @@ class MessageController extends Controller
             ->orderBy('name')->get()
             ->map(fn ($u) => ['value' => $u->id, 'label' => $u->full_name . ' · ' . ($u->roles->first()?->name ?? '')])
             ->values()->all();
+    }
+
+    /** Cuentas de usuario de los hijos del tutor (para consultar sus conversaciones). */
+    private function childUserIds(User $user): array
+    {
+        if (! $user->guardian) {
+            return [];
+        }
+        return $user->guardian->students()->whereNotNull('students.user_id')->pluck('students.user_id')->map(fn ($v) => (int) $v)->all();
     }
 
     private function contextStudentIds(User $user): array

@@ -41,7 +41,7 @@ class SessionTimeout
                 $request->session()->regenerateToken();
                 
                 // Redirigir con mensaje
-                return redirect()->route('home')->with('error', 'Tu sesión ha expirado por inactividad');
+                return redirect()->route('login')->with('error', 'Tu sesión ha expirado por inactividad');
             }
         }
         

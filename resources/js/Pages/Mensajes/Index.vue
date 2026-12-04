@@ -11,14 +11,14 @@ import axios from 'axios';
 import { useForm } from '@inertiajs/vue3';
 import {
     MessageOutlined, EditOutlined, SendOutlined, SearchOutlined, CalendarOutlined, UserOutlined, CheckOutlined,
-    ArrowDownOutlined, ArrowLeftOutlined, NotificationOutlined, TeamOutlined, LoadingOutlined, ExclamationCircleOutlined,
+    ArrowDownOutlined, ArrowLeftOutlined, NotificationOutlined, TeamOutlined, LoadingOutlined, ExclamationCircleOutlined, EyeOutlined,
 } from '@ant-design/icons-vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import PageHead from '@/Components/PageHead.vue';
 import SgModal from '@/Components/SgModal.vue';
 import { message } from '@/lib/notify';
 
-const props = defineProps({ me: Number, open: { type: Number, default: null }, recipients: Array, students: Array, kinds: Array });
+const props = defineProps({ me: Number, open: { type: Number, default: null }, to: { type: Number, default: null }, recipients: Array, students: Array, kinds: Array });
 
 const KIND = {
     mensaje: { c: '#1d7fc9', icon: MessageOutlined },
@@ -223,12 +223,22 @@ async function create() {
     }
 }
 
+/** Abre "Nuevo mensaje" con el destinatario ya elegido (al dar clic en un docente en otra pantalla). */
+function startWith(id) {
+    history.replaceState(history.state, '', location.pathname);
+    if (!props.recipients.some((r) => r.value === id)) { message.warning('No puedes enviarle mensajes a esta persona.'); return; }
+    form.reset();
+    form.recipient_id = id;
+    newOpen.value = true;
+}
+
 // ================= Ciclo de vida =================
 let tList = null;
 const onBack = () => { if (!document.hidden) { loadList(); schedule(0); } };
 onMounted(async () => {
     await loadList();
     if (props.open) openThread(props.open);
+    else if (props.to) startWith(props.to);
     tList = setInterval(() => { if (!document.hidden) loadList(); }, 15000);
     document.addEventListener('visibilitychange', onBack);
     window.addEventListener('focus', onBack);
@@ -322,7 +332,8 @@ onBeforeUnmount(() => {
                     </div>
                     <button v-if="unseenBelow" type="button" class="room__new" @click="toBottom(true)"><ArrowDownOutlined /> {{ unseenBelow }} nuevo{{ unseenBelow === 1 ? '' : 's' }}</button>
 
-                    <footer class="room__compose">
+                    <footer v-if="current.thread.readonly" class="room__compose room__ro"><EyeOutlined /> Conversación de tu hijo(a): solo puedes consultarla.</footer>
+                    <footer v-else class="room__compose">
                         <a-textarea v-model:value="text" :auto-size="{ minRows: 1, maxRows: 5 }" placeholder="Escribe un mensaje…  (Enter envía · Shift+Enter salto de línea)"
                             :maxlength="5000" @keydown="onKey" />
                         <button type="button" class="send" :disabled="!text.trim()" @click="send"><SendOutlined /></button>
@@ -421,6 +432,7 @@ onBeforeUnmount(() => {
 .msg__bubble--typing i:nth-child(2) { animation-delay: .2s; } .msg__bubble--typing i:nth-child(3) { animation-delay: .4s; }
 .room__new { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); border: 0; border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 12.5px; color: #fff; background: #1d7fc9; box-shadow: 0 8px 18px -8px #1d7fc9; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
 .room__compose { display: flex; align-items: flex-end; gap: 10px; padding: 10px 14px; border-top: 1px solid #eef2f7; background: #fff; }
+.room__ro { justify-content: center; font-size: 13px; font-weight: 600; color: #64748b; gap: 8px; }
 .room__compose :deep(textarea) { border-radius: 14px; padding: 9px 14px; resize: none; }
 .send { width: 42px; height: 42px; flex: none; border: 0; border-radius: 50%; display: grid; place-items: center; font-size: 17px; color: #fff; cursor: pointer; background: linear-gradient(135deg, #2e9b43, #14a39a); box-shadow: 0 8px 16px -8px #2e9b43; transition: transform .15s, opacity .15s; }
 .send:hover:not(:disabled) { transform: scale(1.06); }

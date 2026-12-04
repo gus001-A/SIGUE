@@ -9,7 +9,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import {
     PlusOutlined, DeleteOutlined, SaveOutlined, SendOutlined, CalculatorOutlined, EditOutlined, CheckCircleOutlined,
-    CloseCircleOutlined, MinusCircleOutlined, LockOutlined, ScheduleOutlined, UserOutlined, SlidersOutlined, ThunderboltOutlined, TrophyOutlined,
+    CloseCircleOutlined, MinusCircleOutlined, LockOutlined, ScheduleOutlined, UserOutlined, SlidersOutlined, ThunderboltOutlined, TrophyOutlined, FormOutlined,
 } from '@ant-design/icons-vue';
 import SgModal from '@/Components/SgModal.vue';
 import { confirmAction } from '@/lib/notify';
@@ -42,7 +42,7 @@ function addCriterion() { criteria.value.push({ id: null, name: '', type: 'otro'
 function preset() {
     criteria.value = [
         { id: null, name: 'TAREAS', type: 'tareas', source: 'tareas', weight: 20 },
-        { id: null, name: 'EXÁMENES', type: 'examenes', source: 'manual', weight: 35 },
+        { id: null, name: 'EXÁMENES', type: 'examenes', source: 'examenes', weight: 35 },
         { id: null, name: 'PROYECTOS', type: 'proyectos', source: 'manual', weight: 25 },
         { id: null, name: 'PARTICIPACIÓN', type: 'participacion', source: 'manual', weight: 10 },
         { id: null, name: 'ASISTENCIA', type: 'asistencia', source: 'asistencia', weight: 10 },
@@ -102,7 +102,8 @@ function publish() {
 function changePeriod(id) {
     router.get(route('docente.clase.evaluacion', props.classId), { period_id: id }, { preserveState: true, preserveScroll: true, only: ['evaluation', 'periodId'] });
 }
-const SRC = { manual: { label: 'Captura manual', icon: EditOutlined }, tareas: { label: 'Promedio de tareas', icon: ThunderboltOutlined }, asistencia: { label: '% de asistencia', icon: ScheduleOutlined } };
+const SRC = { manual: { label: 'Captura manual', icon: EditOutlined }, tareas: { label: 'Promedio de tareas', icon: ThunderboltOutlined },
+    examenes: { label: 'Promedio de exámenes', icon: FormOutlined }, asistencia: { label: '% de asistencia', icon: ScheduleOutlined } };
 const cellColor = (v) => (v === null || v === undefined || v === '' ? '#cbd5e1' : gradeColor(Number(v), passing.value));
 </script>
 

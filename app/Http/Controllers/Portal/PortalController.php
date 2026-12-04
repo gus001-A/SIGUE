@@ -23,6 +23,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use App\Support\ClassroomFeed;
+use App\Support\Quiz;
 
 /**
  * Portal del alumno y de padres o tutores (MOD-ALU / MOD-TUT). El tutor
@@ -90,9 +91,11 @@ class PortalController extends Controller
 
         $att = Attendance::where('student_id', $student->id)->where('date', '>=', $today->copy()->subDays(30))->pluck('status');
         $pending = Assignment::whereIn('group_subject_id', $classIds)->where('is_published', true)
-            ->where(fn ($q) => $q->whereNull('due_at')->orWhere('due_at', '>=', now()))
-            ->whereDoesntHave('submissions', fn ($q) => $q->where('student_id', $student->id)->whereNotNull('submitted_at'))
-            ->with('groupSubject.subject:id,name')->orderByRaw('due_at IS NULL')->orderBy('due_at')->get();
+            // Sin entregar ni calificar, incluidas las vencidas: primero las próximas, luego las vencidas y al final las que no tienen fecha
+            ->whereDoesntHave('submissions', fn ($q) => $q->where('student_id', $student->id)
+                ->where(fn ($q) => $q->whereNotNull('submitted_at')->orWhereNotNull('score')))
+            ->with('groupSubject.subject:id,name')->get()
+            ->sortBy(fn ($a) => $a->due_at ? ($a->due_at->isPast() ? 1 : 0) . $a->due_at->timestamp : '2')->values();
         $pendingByClass = $pending->countBy('group_subject_id');
 
         $published = GradeRecord::where('student_id', $student->id)->whereNull('evaluation_criterion_id')->where('is_published', true)->avg('score');
@@ -104,12 +107,14 @@ class PortalController extends Controller
                 'attendance' => $att->count() ? round($att->filter(fn ($s) => $s !== 'falta')->count() / $att->count() * 100) : null,
                 'absences' => $att->filter(fn ($s) => $s === 'falta')->count(),
                 'pending' => $pending->count(),
+                'late' => $pending->filter(fn ($a) => $a->due_at?->isPast())->count(),
                 'debt' => round($debt->sum(fn ($c) => $c->balance()), 2),
                 'overdue' => $debt->filter->isOverdue()->count(),
                 'incidents' => Incident::where('student_id', $student->id)->where('date', '>=', $today->copy()->subDays(30))->count(),
             ],
             'pending' => $pending->take(6)->map(fn ($a) => ['id' => $a->id, 'title' => $a->title, 'subject' => $a->groupSubject?->subject?->name, 'type' => $a->type,
-                'due' => $a->due_at?->format('d/m/Y H:i'), 'due_label' => $a->due_at ? ucfirst($a->due_at->isoFormat('ddd D MMM, HH:mm')) : null,
+                'due' => $a->due_at?->format('d/m/Y H:i'), 'overdue' => (bool) $a->due_at?->isPast(),
+                'due_label' => $a->due_at ? ($a->due_at->isPast() ? static::dueLabel($a->due_at) : ucfirst($a->due_at->isoFormat('ddd D MMM, HH:mm'))) : null,
                 'soon' => $a->due_at && $a->due_at->lt(now()->addDays(2))])->values(),
             'classes' => $classes->map(fn ($c) => ['id' => $c->id, 'subject' => $c->subject?->name, 'teacher' => $c->teacher?->display_name,
                 'pending' => (int) ($pendingByClass[$c->id] ?? 0),
@@ -202,6 +207,40 @@ class PortalController extends Controller
         ]);
     }
 
+    /**
+     * Desglose de una materia: por periodo, cada criterio con su peso, calificación y lo que aporta
+     * al promedio; las tareas y exámenes que lo forman y la asistencia.
+     */
+    public function calificacion(Request $request, GroupSubject $class)
+    {
+        [$student, $children] = $this->context($request);
+        $classes = $this->classes($student);
+        // Si el tutor cambia de hijo y la materia no es de su grupo, se regresa a la lista
+        if (! $classes->pluck('id')->contains($class->id)) {
+            return redirect()->route($request->routeIs('app.*') ? 'app.calificaciones' : 'portal.calificaciones');
+        }
+        $class = $classes->firstWhere('id', $class->id);
+        $enrollment = $student->currentEnrollment;
+        $periods = $enrollment ? Period::where('school_year_id', $enrollment->school_year_id)->orderBy('order')->get() : collect();
+        $current = $periods->first(fn ($p) => $p->starts_on && $p->ends_on && today()->between($p->starts_on, $p->ends_on)) ?? $periods->first();
+
+        $data = $periods->map(function ($p) use ($class, $student) {
+            $b = (new GradeCalculator($class, $p))->breakdown($student->id);
+            return ['id' => $p->id, 'name' => $p->name,
+                'range' => $p->starts_on && $p->ends_on ? $p->starts_on->isoFormat('D MMM') . ' – ' . $p->ends_on->isoFormat('D MMM') : null] + $b;
+        })->values();
+        $finals = $data->pluck('final')->filter(fn ($v) => $v !== null);
+
+        return $this->render($request, 'Calificacion', $student, $children, [
+            'subject' => ['id' => $class->id, 'name' => $class->subject?->name, 'teacher' => $class->teacher?->display_name],
+            'periods' => $data,
+            'current' => $current?->id,
+            'average' => $finals->isNotEmpty() ? round($finals->avg(), 2) : null,
+            'passing' => (float) (\App\Support\Tenant::institution()?->settings['passing_score'] ?? 6),
+            'others' => $classes->map(fn ($c) => ['id' => $c->id, 'name' => $c->subject?->name])->values(),
+        ]);
+    }
+
     public function tareas(Request $request)
     {
         [$student, $children] = $this->context($request);
@@ -226,25 +265,37 @@ class PortalController extends Controller
 
         return $items->map(function ($a) use ($subs, $public, $private, $student) {
             $s = $subs->get($a->id);
+            $exam = Quiz::isExam($a);
+            $hide = $exam && ! Quiz::released($a, $s);
             return [
                 'id' => $a->id, 'type' => $a->type, 'title' => $a->title, 'description' => $a->description, 'class_id' => $a->group_subject_id,
                 'period_id' => $a->period_id, 'period' => $a->period?->name,
                 'topic_id' => $a->topic_id, 'topic' => $a->topic?->name, 'topic_pos' => $a->topic?->position,
                 'subject' => $a->groupSubject?->subject?->name, 'due_at' => $a->due_at?->format('d/m/Y H:i'),
                 'overdue' => $a->due_at?->isPast() ?? false, 'max_score' => $a->max_score,
+                // Vencida y el docente no acepta trabajos fuera de tiempo: ya no se puede entregar
+                'accept_late' => (bool) ($a->accept_late ?? true), 'closed' => ! ($a->accept_late ?? true) && ($a->due_at?->isPast() ?? false),
                 'files' => $a->fileLinks('archivos.tarea'),
                 'rubric' => ClassroomFeed::rubric($a->rubric),
                 'links' => ClassroomFeed::links($a->links),
                 'teacher' => $a->groupSubject?->teacher?->display_name,
-                'created_label' => $a->created_at?->isoFormat('D [de] MMM'),
+                'created_label' => $a->created_at?->isoFormat('D [de] MMM'), 'created_ts' => $a->created_at?->timestamp,
+                'created_date' => $a->created_at ? $a->created_at->isoFormat('D MMM YYYY') : null,
                 'comments' => $public->get($a->id, collect())->values(),
                 'private' => $private->get($a->id . ':' . $student->id, collect())->values(),
                 'submission' => $s ? [
                     'status' => $s->status, 'submitted_at' => $s->submitted_at?->format('d/m/Y H:i'), 'content' => $s->content,
                     'files' => $s->fileLinks('archivos.entrega'),
-                    'score' => $s->score, 'feedback' => $s->feedback,
+                    'score' => $hide ? null : $s->score, 'feedback' => $s->feedback,
                     // La rúbrica calificada solo se muestra cuando ya hay calificación
                     'rubric_scores' => $s->score !== null ? ($s->rubric_scores ?? []) : [],
+                ] : null,
+                'exam' => $exam ? [
+                    'questions' => Quiz::count($a->questions), 'points' => $a->max_score,
+                    'time_limit' => Quiz::settings($a->quiz_settings)['time_limit'],
+                    'started' => (bool) $s?->started_at && ! $s?->submitted_at,
+                    'submitted' => (bool) $s?->submitted_at, 'released' => ! $hide && (bool) $s?->submitted_at,
+                    'review' => $exam && $s?->submitted_at && $hide,
                 ] : null,
             ];
         })->values();
@@ -274,7 +325,8 @@ class PortalController extends Controller
             'classes' => $classes->map(fn ($c) => [
                 'id' => $c->id, 'subject' => $c->subject?->name, 'teacher' => $c->teacher?->display_name, 'pending' => (int) ($pending[$c->id] ?? 0),
                 'group' => $enrollment?->group?->label, 'level' => $enrollment?->group?->grade?->level,
-                'teacher_initials' => ClassroomFeed::initials($c->teacher?->display_name),
+                'teacher_initials' => ClassroomFeed::initials($c->teacher?->display_name), 'color' => $c->color,
+                'teacher_user_id' => $c->teacher?->user_id,
                 // Tareas por entregar de esta clase (como en la tarjeta de Google Classroom): primero las más próximas
                 'upcoming' => $all->where('group_subject_id', $c->id)->filter($pendingOf)
                     ->sortBy(fn ($a) => $a->due_at ? ($a->due_at->isPast() ? 1 : 0) . $a->due_at->timestamp : '2')->take(3)
@@ -289,14 +341,42 @@ class PortalController extends Controller
         ];
         if ($current) {
             $items = $all->where('group_subject_id', $current->id)->values();
-            $props['current'] = ['id' => $current->id, 'subject' => $current->subject?->name, 'teacher' => $current->teacher?->display_name,
+            $props['current'] = ['id' => $current->id, 'subject' => $current->subject?->name, 'teacher' => $current->teacher?->display_name, 'color' => $current->color,
+                'extra_points' => $current->givesExtraPoints(),
+                'teacher_user_id' => $current->teacher?->user_id,
                 'group' => $enrollment?->group?->label, 'level' => $enrollment?->group?->grade?->level];
             $props['posts'] = ClassroomFeed::posts($current, $user, false);
             $props['items'] = $this->assignmentRows($request, $items, $subs, $student);
             $props['people'] = [
                 'teacher' => $current->teacher?->display_name,
+                'teacher_photo' => $current->teacher?->photoUrl(),
+                'teacher_user_id' => $current->teacher?->user_id,
                 'classmates' => $current->group?->students()->get()->map(fn ($s) => ['id' => $s->id, 'name' => $s->full_name, 'photo_url' => $s->photoUrl()])->sortBy('name')->values(),
             ];
+
+            // Todo lo de la clase en la misma pantalla: calificaciones por periodo, asistencia y anotaciones
+            $periods = $enrollment ? Period::where('school_year_id', $enrollment->school_year_id)->orderBy('order')->get() : collect();
+            $nowPeriod = $periods->first(fn ($p) => $p->starts_on && $p->ends_on && today()->between($p->starts_on, $p->ends_on)) ?? $periods->first();
+            $props['grades'] = [
+                'current' => $nowPeriod?->id,
+                'periods' => $periods->map(function ($p) use ($current, $student) {
+                    $b = (new GradeCalculator($current, $p))->breakdown($student->id);
+                    $notes = \App\Models\ClassNote::summary($current->id, $p->id)[$student->id] ?? [];
+                    return ['id' => $p->id, 'name' => $p->name, 'final' => $b['final'], 'computed' => $b['computed'], 'extra' => $current->givesExtraPoints($p->id),
+                        'criteria' => $b['criteria'], 'seguimiento' => $notes];
+                })->values(),
+            ];
+            $att = Attendance::where('group_subject_id', $current->id)->where('student_id', $student->id)->latest('date')->get();
+            $props['attendance'] = [
+                'counts' => collect(Attendance::STATUSES)->map(fn ($l, $k) => $att->where('status', $k)->count()),
+                'rate' => $att->count() ? round($att->where('status', '!=', 'falta')->count() / $att->count() * 100) : null,
+                'rows' => $att->whereIn('status', ['falta', 'retardo', 'justificada'])->take(40)->map(fn ($a) => [
+                    'id' => $a->id, 'date' => ucfirst($a->date->isoFormat('ddd D [de] MMM')), 'status' => $a->status, 'notes' => $a->notes,
+                ])->values(),
+            ];
+            $props['notes'] = \App\Models\ClassNote::with('author:id,name,paternal_surname,maternal_surname')->where('group_subject_id', $current->id)
+                ->where('visible_to_family', true)->where(fn ($q) => $q->where('student_id', $student->id)->orWhereNull('student_id'))
+                ->latest('date')->latest('id')->limit(100)->get()->map->toView()->values();
         }
 
         return $this->render($request, 'Clases', $student, $children, $props);
@@ -342,6 +422,10 @@ class PortalController extends Controller
     {
         $student = $request->user()->student;
         abort_unless($student, 403, 'Solo el alumno puede anular su entrega.');
+        abort_if(Quiz::isExam($assignment), 422, 'Un examen enviado no se puede anular; pide a tu docente otro intento.');
+        if (! $assignment->accept_late && $assignment->due_at?->isPast()) {
+            return back()->with('error', 'La fecha límite ya pasó y tu docente no acepta trabajos fuera de tiempo: la entrega ya no se puede modificar.');
+        }
         $sub = Submission::where('assignment_id', $assignment->id)->where('student_id', $student->id)->firstOrFail();
         if ($sub->score !== null) {
             return back()->with('error', 'La entrega ya fue calificada; no puede anularse.');
@@ -351,12 +435,182 @@ class PortalController extends Controller
         return back()->with('success', 'Entrega anulada. Puedes modificarla y volver a entregar.');
     }
 
+    /**
+     * Examen tipo Google Forms: el alumno lo contesta (con tiempo límite si lo hay) y, ya enviado,
+     * ve su calificación y la revisión cuando el docente lo permite. El tutor solo consulta.
+     */
+    public function examen(Request $request, Assignment $assignment)
+    {
+        [$student, $children] = $this->context($request);
+        abort_unless(Quiz::isExam($assignment) && $assignment->is_published && $this->classes($student)->pluck('id')->contains($assignment->group_subject_id), 404);
+        $assignment->load(['groupSubject.subject:id,name', 'groupSubject.teacher']);
+        $canAnswer = (bool) $request->user()->student && $request->user()->student->id === $student->id;
+        $settings = Quiz::settings($assignment->quiz_settings);
+        $sub = Submission::where('assignment_id', $assignment->id)->where('student_id', $student->id)->first();
+        $closed = $assignment->due_at?->isPast() && ! $sub?->started_at;
+
+        // Con tiempo límite, el tiempo empieza a correr cuando el alumno pulsa Comenzar (?iniciar=1)
+        if ($canAnswer && ! $sub?->submitted_at && $settings['time_limit'] && ! $sub?->started_at && $request->boolean('iniciar')) {
+            $sub = Submission::withTrashed()->firstOrNew(['assignment_id' => $assignment->id, 'student_id' => $student->id]);
+            if ($sub->trashed()) $sub->restore();
+            $sub->fill(['started_at' => now(), 'status' => 'asignada'])->save();
+        }
+        // Se acabó el tiempo sin enviar: se envía con lo que haya guardado
+        if ($canAnswer && $sub && ! $sub->submitted_at && ($end = Quiz::deadline($assignment, $sub)) && now()->gt($end->copy()->addSeconds(30))) {
+            $this->finishExam($assignment, $sub, $student, $sub->answers ?? []);
+        }
+
+        $released = Quiz::released($assignment, $sub);
+        $reveal = $released && $settings['show_correct'];
+        $deadline = Quiz::deadline($assignment, $sub);
+
+        return $this->render($request, 'Examen', $student, $children, [
+            'exam' => [
+                'id' => $assignment->id, 'title' => $assignment->title, 'description' => $assignment->description,
+                'subject' => $assignment->groupSubject?->subject?->name, 'teacher' => $assignment->groupSubject?->teacher?->display_name,
+                'class_id' => $assignment->group_subject_id, 'max_score' => $assignment->max_score,
+                'due_at' => $assignment->due_at?->isoFormat('dddd D [de] MMM, HH:mm'), 'overdue' => (bool) $assignment->due_at?->isPast(),
+                'settings' => $settings, 'count' => Quiz::count($assignment->questions),
+                'questions' => Quiz::forStudent($assignment->questions ?? [], $settings, $student->id, $reveal),
+            ],
+            'attempt' => [
+                'submission_id' => $sub?->id,
+                'answers' => (object) Quiz::present($assignment->questions, $sub?->answers, $sub?->id),
+                'started' => (bool) $sub?->started_at, 'submitted' => (bool) $sub?->submitted_at,
+                'submitted_at' => $sub?->submitted_at?->isoFormat('D [de] MMM, HH:mm'),
+                'remaining' => $deadline && ! $sub?->submitted_at ? max(0, now()->diffInSeconds($deadline, false)) : null,
+                'released' => $released, 'reveal' => $reveal,
+                'score' => $released ? $sub->score : null,
+                'answer_scores' => $released ? (object) ($sub->answer_scores ?? []) : (object) [],
+                'feedback' => $released ? $sub->feedback : null,
+                'closed' => $closed,
+            ],
+            'canAnswer' => $canAnswer,
+        ]);
+    }
+
+    /** Guarda el avance del examen (sin enviarlo) para no perder respuestas. */
+    public function guardarExamen(Request $request, Assignment $assignment)
+    {
+        [$student, $sub] = $this->examAttempt($request, $assignment);
+        $sub->answers = Quiz::withFiles($assignment->questions ?? [], Quiz::cleanAnswers($assignment->questions ?? [], $request->input('answers')), $sub->answers);
+        $sub->started_at ??= now();
+        $sub->status = $sub->status ?: 'asignada';
+        $sub->save();
+
+        return response()->json(['ok' => true, 'saved_at' => now()->format('H:i')]);
+    }
+
+    /** Envía el examen: se califica solo y se avisa al docente. */
+    public function responderExamen(Request $request, Assignment $assignment)
+    {
+        [$student, $sub] = $this->examAttempt($request, $assignment);
+        $questions = $assignment->questions ?? [];
+        $answers = Quiz::withFiles($questions, Quiz::cleanAnswers($questions, $request->input('answers')), $sub->answers);
+        $timeUp = ($end = Quiz::deadline($assignment, $sub)) && now()->gt($end);
+        // Si se acabó el tiempo se acepta lo que haya, aunque falten obligatorias
+        if (! $timeUp && ! $request->boolean('auto') && ($missing = Quiz::missingRequired($questions, $answers))) {
+            return back()->withErrors(['answers' => 'Faltan preguntas obligatorias: ' . implode(' · ', array_slice($missing, 0, 3)) . (count($missing) > 3 ? '…' : '')]);
+        }
+        $this->finishExam($assignment, $sub, $student, $answers);
+
+        return redirect()->route($request->input('desde') === 'app' ? 'app.examen' : 'portal.examen', $assignment)
+            ->with('success', $sub->status === 'tarde' ? 'Examen enviado fuera de tiempo.' : 'Examen enviado.');
+    }
+
+    /** Sube un archivo como respuesta de una pregunta "Subir archivo" (se guarda al momento). */
+    public function subirArchivoExamen(Request $request, Assignment $assignment)
+    {
+        [$student, $sub] = $this->examAttempt($request, $assignment);
+        $max = Quiz::MAX_FILE_MB;
+        $data = $request->validate(['question_id' => 'required|string|max:40', 'file' => "required|file|max:" . ($max * 1024)],
+            ['file.max' => "El archivo puede pesar máximo {$max} MB."]);
+        $q = collect($assignment->questions ?? [])->firstWhere('id', $data['question_id']);
+        abort_unless($q && $q['type'] === 'file', 422, 'La pregunta no acepta archivos.');
+        $answers = $sub->answers ?? [];
+        $list = array_values($answers[$q['id']] ?? []);
+        if (count($list) >= ($q['max_files'] ?? 1)) {
+            return response()->json(['message' => 'Ya subiste el máximo de archivos para esta pregunta.'], 422);
+        }
+        $file = $request->file('file');
+        $list[] = ['path' => $file->store("instituciones/{$student->institution_id}/examenes/{$assignment->id}", 'local'),
+            'name' => $file->getClientOriginalName(), 'size' => $file->getSize()];
+        $answers[$q['id']] = $list;
+        $sub->answers = $answers;
+        $sub->started_at ??= now();
+        $sub->status = $sub->status ?: 'asignada';
+        $sub->save();
+
+        return response()->json(['files' => Quiz::present($assignment->questions, $answers, $sub->id)[$q['id']], 'submission_id' => $sub->id]);
+    }
+
+    /** Quita un archivo de la respuesta (antes de enviar el examen). */
+    public function quitarArchivoExamen(Request $request, Assignment $assignment)
+    {
+        [, $sub] = $this->examAttempt($request, $assignment);
+        $data = $request->validate(['question_id' => 'required|string|max:40', 'index' => 'required|integer|min:0']);
+        $answers = $sub->answers ?? [];
+        $list = array_values($answers[$data['question_id']] ?? []);
+        array_splice($list, $data['index'], 1);
+        if ($list) $answers[$data['question_id']] = $list; else unset($answers[$data['question_id']]);
+        $sub->answers = $answers;
+        $sub->save();
+
+        return response()->json(['files' => Quiz::present($assignment->questions, $answers, $sub->id)[$data['question_id']] ?? []]);
+    }
+
+    /** @return array{0: Student, 1: Submission} */
+    private function examAttempt(Request $request, Assignment $assignment): array
+    {
+        $student = $request->user()->student;
+        abort_unless($student, 403, 'Solo el alumno puede contestar sus exámenes.');
+        abort_unless(Quiz::isExam($assignment) && $assignment->is_published
+            && $assignment->groupSubject->group->students()->where('students.id', $student->id)->exists(), 403);
+        $sub = Submission::withTrashed()->firstOrNew(['assignment_id' => $assignment->id, 'student_id' => $student->id]);
+        if ($sub->trashed()) {
+            $sub->restore();
+            $sub->fill(['answers' => null, 'answer_scores' => null, 'started_at' => null, 'submitted_at' => null, 'score' => null, 'status' => 'asignada']);
+        }
+        if ($sub->submitted_at) {
+            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+                $request->wantsJson() && ! $request->header('X-Inertia')
+                    ? response()->json(['message' => 'Ya enviaste este examen.'], 422)
+                    : back()->with('error', 'Ya enviaste este examen.'));
+        }
+        return [$student, $sub];
+    }
+
+    private function finishExam(Assignment $assignment, Submission $sub, Student $student, array $answers): void
+    {
+        $questions = $assignment->questions ?? [];
+        [$scores, $pending] = Quiz::grade($questions, $answers);
+        $release = Quiz::settings($assignment->quiz_settings)['release'];
+        $sub->fill([
+            'answers' => $answers, 'answer_scores' => $scores,
+            'started_at' => $sub->started_at ?? now(), 'submitted_at' => now(),
+            'status' => $assignment->due_at && now()->gt($assignment->due_at) ? 'tarde' : 'entregada',
+            // Se califica al momento si todo es automático y el docente eligió mostrar resultados de inmediato
+            'score' => ! $pending && $release === 'inmediato' ? min($assignment->max_score, Quiz::total($scores)) : null,
+            'graded_at' => ! $pending && $release === 'inmediato' ? now() : null, 'graded_by' => null,
+        ])->save();
+
+        if ($teacherUser = $assignment->groupSubject->teacher?->user_id) {
+            Notifier::send($teacherUser, 'entrega', 'Examen contestado: ' . $assignment->title,
+                $student->full_name . ($pending ? ' · tiene preguntas por revisar' : ' · ' . rtrim(rtrim(number_format(Quiz::total($scores), 2), '0'), '.') . '/' . $assignment->max_score),
+                route('docente.actividad', $assignment->id), $sub);
+        }
+    }
+
     /** Entrega de tarea (solo el propio alumno). */
     public function entregar(Request $request, Assignment $assignment)
     {
         $student = $request->user()->student;
         abort_unless($student, 403, 'Solo el alumno puede entregar sus tareas.');
         abort_unless($assignment->is_published && $assignment->groupSubject->group->students()->where('students.id', $student->id)->exists(), 403);
+        abort_if(Quiz::isExam($assignment), 422, 'Los exámenes se contestan desde su formulario.');
+        if (! $assignment->accept_late && $assignment->due_at?->isPast()) {
+            return back()->with('error', 'La fecha límite ya pasó y tu docente no acepta trabajos fuera de tiempo.');
+        }
 
         $max = Submission::MAX_FILES;
         $data = $request->validate([
